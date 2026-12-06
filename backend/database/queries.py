@@ -212,3 +212,9 @@ def model_metrics(session: Session, name: str, split: str | None = None) -> list
     if split:
         stmt = stmt.where(Evaluation.split == split)
     return _rows(session, stmt)
+
+
+def active_model_metrics_json(session: Session, name: str) -> dict | None:
+    """JSON completo de métricas del modelo activo (incluye tablas de calibración)."""
+    return session.execute(select(ModelRegistry.metrics)
+                           .where(ModelRegistry.name == name, ModelRegistry.is_active.is_(True))).scalar()

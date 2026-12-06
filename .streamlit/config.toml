@@ -1,0 +1,14 @@
+# Tema oscuro del dashboard. backgroundColor = superficie oscura validada de la paleta (#191919).
+[theme]
+base = "dark"
+primaryColor = "#338ced"
+backgroundColor = "#191919"
+secondaryBackgroundColor = "#222222"
+textColor = "#efefef"
+font = "sans serif"
+
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false

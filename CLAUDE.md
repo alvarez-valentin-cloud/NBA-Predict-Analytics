@@ -35,13 +35,14 @@ está en `docs/PROMPT_MAESTRO.md` (sección 14 = fases, 15 = reglas): léelo al 
 |---|---|
 | 1 Arquitectura | Hecha |
 | 2 Datos (`etl/extract.py`, `storage/s3_client.py`) | Hecha. Datos 2015-16 a la fecha en `data/raw` y en S3 |
-| 3 ETL y features (`etl/transform.py`, `features.py`, `load.py`) | Hecha (`python -m pytest -q`: 45 pruebas en total) |
+| 3 ETL y features (`etl/transform.py`, `features.py`, `load.py`) | Hecha (`python -m pytest -q`: 50 pruebas en total) |
 | 4 Modelos (`models/...`, `scripts/check_games.py`) | Hecha, con dispersión por nivel y recalibración G |
 | 4b Calendario e inferencia (`etl/schedule.py`, `models/inference.py`) | Hecha (ver sección 4b) |
 | 5 PostgreSQL (`backend/database/`, `docker-compose.yml`) | Hecha (ver sección 5) |
 | 6 FastAPI (`backend/main.py`, `routes/`, `schemas/`, `services/`) | Hecha (ver sección 6) |
-| 7 Streamlit | **Siguiente** |
-| 7 a 10 | Pendientes (Streamlit, integración, EC2, documentación) |
+| 7 Streamlit (`frontend/`, `.streamlit/config.toml`) | Hecha (ver sección 7) |
+| 8 Integración y pruebas | **Siguiente** |
+| 8 a 10 | Pendientes (integración, EC2, documentación) |
 
 ### Datos y particiones (fecha de referencia: diciembre 2026)
 
@@ -173,6 +174,27 @@ margen y total):
 - Memoria: la API carga `player_games.parquet` (~130 MB en RAM); tenerlo en cuenta en la t3.small (Fase 9).
 - Pruebas: `tests/test_api.py` (8, SQLite + modelos pequeños entrenados con datos sintéticos).
 
+## Fase 7 (Streamlit + Plotly): hecha, diciembre 2026
+
+- Ejecutar (con la API encendida): `streamlit run frontend/dashboard.py` -> http://127.0.0.1:8501. URL de la API
+  en `API_URL` (por defecto http://127.0.0.1:8000). El dashboard solo habla con la API (`frontend/api.py`).
+- Páginas (`frontend/views/`): Dashboard (tarjetas por partido con insignias de abreviatura, barra de
+  probabilidad, marcador, confianza y tabla resumen), Partidos (probabilidad, marcador, comparación de los
+  últimos 10 en gráficas pequeñas por métrica y tendencia de puntos), Jugadores (buscador sin acentos, partido
+  del calendario o hipotético, proyección con rango 10%-90% frente a últ. 5/10/temporada, últimos 15 partidos),
+  Calculadora (línea editable, P(superar)/P(por debajo)/P(igual) e histograma por zonas) y Evaluación (métricas
+  de test, predicho frente a real, calibración, evolución mensual cortada en el receso y seguimiento live).
+- Endpoints nuevos para evaluación: `/model/test-predictions`, `/model/performance`, `/model/calibration`
+  (`backend/services/evaluation.py`, leen `models/saved/test_predictions_*.parquet`).
+- Estilo: tema oscuro con superficie `#191919`; paleta oscura de referencia (azul `#338ced` = local/superar/
+  modelo, naranja `#e76624` = visitante/por debajo, gris = referencia). Node no está instalado, así que no se
+  corrió el validador de paleta: se usaron los valores ya validados contra esa misma superficie. Toda gráfica
+  tiene tabla alternativa ("Ver tabla") y texto `alt`. Pie de página con fecha de generación, temporada y
+  advertencia en todas las vistas con predicciones.
+- Verificación visual: capturas con Playwright usando el Chrome instalado (`pip install playwright`, solo
+  herramienta local, no está en requirements). Pruebas: `tests/test_frontend.py` (5, AppTest contra la API de
+  prueba).
+
 ## Pendientes
 
 1. **Sedes neutrales (Fase 3, bug previo):** NBA.com escribe "@" para ambos equipos (México, París, semifinales
@@ -180,7 +202,9 @@ margen y total):
    Solución propuesta: descargar el calendario de temporadas pasadas con `etl.schedule --season` y tomar de ahí
    el local designado; después reprocesar y reentrenar ambos modelos.
 2. Opcional: G específica para PRA si la tendencia por nivel (0.74 a 0.84) importa en el dashboard.
-3. Fase 7 (Streamlit): consumir la API; calculadora con `/predict/probability` e `include_distribution`.
+3. Fase 8 (integración y pruebas): flujo completo diario de punta a punta y revisión de errores comunes.
+4. La distribución recalibrada (G) muestra pequeños escalones en algunas probabilidades puntuales (se ve en el
+   histograma de la calculadora); no afecta P(superar) ni la calibración medida, pero se podría suavizar.
 
 ## Plan de las fases siguientes
 
