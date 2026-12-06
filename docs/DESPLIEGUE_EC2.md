@@ -119,6 +119,17 @@ tar -xzf ~/nba_code.tar.gz -C ~/nba-predict
 bash ~/nba-predict/deploy/update_code.sh ~/nba_code.tar.gz
 ```
 
+## Antes de cada presentación
+
+1. **En el PC, con las credenciales del Learner Lab vigentes:** `python -m scripts.daily --upload`. Esto deja datos
+   y predicciones del día en S3.
+2. **Enciende la instancia** desde la consola de EC2 y anota la **IP pública nueva**: cambia cada vez que se
+   enciende.
+3. **Espera 3 o 4 minutos.** Los servicios arrancan solos y `nba-sync` baja lo nuevo de S3 a los 2 minutos.
+4. **Comprueba** `http://<IP>/api/health`: debe decir `"status":"ok"` y un `data_as_of` reciente. Luego abre
+   `http://<IP>/`.
+5. **Al terminar, apaga la instancia** (*Instance state* → *Stop*).
+
 ## Operación diaria
 
 1. En el PC: `python -m scripts.daily --upload`.

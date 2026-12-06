@@ -245,9 +245,9 @@ margen y total):
   PostgreSQL 18, `mi_app`, `proyecto`...): la app vive en `~/nba-predict`; `~/NBA-Predict-Analytics` y
   `~/NBA-Predict-Analytic` son esqueletos viejos del 1-dic que no se tocaron. Con 4 h/día cuesta ~16.6 USD/mes
   (12 de instancia + 0.6 de IPv4 + 4 del disco).
-- Security Group `sg-0c1bf77fdf364bfeb` (launch-wizard-3): se agregó 80/tcp solo para la IP del usuario (cambia
-  con su proveedor; si no abre el dashboard, actualizar esa regla). Ya existían 22 y 5000 abiertos a 0.0.0.0/0
-  (no se tocaron; se recomendó restringirlos).
+- Security Group `sg-0c1bf77fdf364bfeb` (launch-wizard-3): 80/tcp abierto a todo internet (0.0.0.0/0 y ::/0) por
+  decisión del usuario: la instancia solo se enciende para presentar (lunes 7-dic-2026) y se apaga después. 22 y
+  5000 ya estaban abiertos a 0.0.0.0/0 y el usuario los deja así. Se queda como m4.large.
 - Verificado desde el PC: dashboard en `http://<IP>/` (3 vistas con Playwright), `/api/docs`, `/api/health` ok,
   predicción ~0.5 s, puertos 8000/8501/5432 cerrados desde fuera; sync sin cambios no toca la base. Memoria: API
   ~0.68 GB, Streamlit ~0.08 GB.
