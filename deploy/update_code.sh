@@ -2,7 +2,7 @@
 # Actualiza el código en la EC2 con un paquete generado en el PC (git archive) y reinicia los servicios.
 # Los datos (data/, models/saved/) y .env no se tocan.
 #
-#   En el PC:   git archive -o nba_code.tar.gz HEAD
+#   En el PC:   git -c core.autocrlf=false archive -o nba_code.tar.gz HEAD
 #               scp -i <llave.pem> nba_code.tar.gz ubuntu@<IP>:~
 #   En la EC2:  bash ~/NBA-Predict-Analytics/deploy/update_code.sh ~/nba_code.tar.gz
 set -euo pipefail

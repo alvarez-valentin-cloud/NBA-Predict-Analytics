@@ -79,11 +79,12 @@ Consola de EC2 → *Instances* → *Start*. Anota la IP pública. Verifica que e
 ### 3. Copiar el código (sin datos ni secretos) e instalar
 
 `git archive` incluye solo archivos versionados, así que nunca lleva `.env`, `data/` ni `models/saved/`.
+`-c core.autocrlf=false` es necesario en Windows: sin él los scripts salen con CRLF y fallan en Linux.
 
 En el PC, desde la raíz:
 
 ```
-git archive -o nba_code.tar.gz HEAD
+git -c core.autocrlf=false archive -o nba_code.tar.gz HEAD
 scp -i <llave.pem> nba_code.tar.gz ubuntu@<IP>:~
 ```
 
@@ -109,7 +110,7 @@ Abre en el navegador:
 
 ### 4. Actualizar el código después
 
-En el PC: `git archive -o nba_code.tar.gz HEAD` y luego `scp` como en el paso 3.
+En el PC: `git -c core.autocrlf=false archive -o nba_code.tar.gz HEAD` y luego `scp` como en el paso 3.
 
 En la EC2:
 
