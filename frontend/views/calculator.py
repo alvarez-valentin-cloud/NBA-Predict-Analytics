@@ -73,4 +73,3 @@ def render() -> None:
     how = ("simulación Monte Carlo conjunta de PTS, REB y AST (respeta su correlación)" if stat == "PRA"
            else "distribución Binomial Negativa calibrada")
     st.caption(f"Cómo se calcula: {how}. {res['note']}")
-    ui.footer(res["meta"])

@@ -59,7 +59,6 @@ def test_player_views_with_hypothetical_game(routed, tmp_path, view):
     assert at.selectbox[1].value["game_id"] == "hypothetical"
     assert not at.error and not at.warning, ([e.value for e in at.error], [w.value for w in at.warning])
     assert len(at.get("plotly_chart")) >= 1
-    assert "fines educativos" in _texts(at)       # advertencia obligatoria en vistas con predicciones
     if view == "calculator":
         at.number_input[0].set_value(10.0).run()  # línea entera: aparece P(exactamente 10)
         assert not at.exception

@@ -181,4 +181,3 @@ def render() -> None:
         _games_tab()
     with t2:
         _players_tab()
-    ui.footer(None, "Las métricas pasadas no garantizan el rendimiento futuro.")

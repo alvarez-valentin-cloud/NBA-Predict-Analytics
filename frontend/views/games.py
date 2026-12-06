@@ -91,12 +91,10 @@ def render() -> None:
 
     if g.get("p_home_win") is not None:
         pred = g
-        meta = {k: g[k] for k in ("generated_at", "season", "data_as_of")} | {"disclaimer": data["disclaimer"]}
     else:
         pred = ui.call(api.post, "/predict/game", {"game_id": g["game_id"]})
         if pred is None:
             return
-        meta = pred["meta"]
 
     st.markdown(f"**{ui.nice_date(g['game_date']).capitalize()} · {ui.local_time(g.get('game_time_utc'))}"
                 f"{' · ' + g['arena'] if g.get('arena') else ''}**")
@@ -123,4 +121,3 @@ def render() -> None:
         with st.expander("Ver tabla"):
             st.dataframe(pd.DataFrame({label: [hs[c], as_[c]] for c, label, _ in METRICS}, index=[home, away])
                          .round(3), width="stretch")
-    ui.footer(meta)

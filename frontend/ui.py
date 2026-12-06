@@ -52,7 +52,6 @@ CSS = f"""
            border:1px solid rgba(255,255,255,0.18); color:{INK};}}
 .nba-pill.alta {{background:rgba(51,140,237,0.18);}}
 .nba-pill.media {{background:rgba(156,156,156,0.15);}}
-.nba-foot {{color:{INK_2}; font-size:0.78rem; border-top:1px solid {GRID}; margin-top:28px; padding-top:10px;}}
 .nba-tile {{background:{CARD}; border:1px solid rgba(255,255,255,0.10); border-radius:12px; padding:12px 14px;}}
 .nba-tile .lbl {{color:{INK_2}; font-size:0.78rem;}}
 .nba-tile .val {{color:{INK}; font-size:1.7rem; font-weight:700; line-height:1.2;}}
@@ -138,23 +137,6 @@ def tiles(items: list[tuple[str, str, str]]) -> None:
     for col, (label, value, sub) in zip(cols, items):
         col.markdown(tile(label, value, sub), unsafe_allow_html=True)
     st.write("")
-
-
-def footer(meta: dict | None = None, extra: str = "") -> None:
-    """Fecha de generación, temporada y advertencia (obligatorio en toda vista con predicciones)."""
-    parts = []
-    if meta:
-        if meta.get("generated_at"):
-            parts.append(f"Generado: {generated(meta['generated_at'])}")
-        if meta.get("season"):
-            parts.append(f"Temporada {meta['season']}")
-        if meta.get("data_as_of"):
-            parts.append(f"datos hasta {meta['data_as_of']}")
-    disclaimer = (meta or {}).get("disclaimer") or (
-        "Proyecciones estadísticas con fines educativos. No son certezas ni recomendaciones de apuesta.")
-    text = " · ".join(parts)
-    st.markdown(f'<div class="nba-foot">{escape(text)}{"<br>" if text else ""}⚠️ {escape(disclaimer)} '
-                f'Sin dinero ni apuestas reales. {escape(extra)}</div>', unsafe_allow_html=True)
 
 
 def call(fn, *args, **kwargs):

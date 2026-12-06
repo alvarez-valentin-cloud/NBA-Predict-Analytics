@@ -22,7 +22,6 @@ def render() -> None:
     games = data["games"]
     if not games:
         st.info(f"No hay partidos programados entre el {start:%d/%m} y el {start + timedelta(days=days - 1):%d/%m}.")
-        ui.footer({"disclaimer": data["disclaimer"]})
         return
 
     with_pred = [g for g in games if g.get("p_home_win") is not None]
@@ -61,7 +60,3 @@ def render() -> None:
         })
         st.caption("Confianza alta = favorito con probabilidad de 70% o más. El acierto histórico se midió en "
                    "temporadas que el modelo nunca vio (2024-25 y 2025-26). Margen positivo = gana el local.")
-    latest = max(with_pred, key=lambda g: g["generated_at"]) if with_pred else None
-    ui.footer({"generated_at": latest["generated_at"], "season": latest["season"],
-               "data_as_of": latest["data_as_of"], "disclaimer": data["disclaimer"]} if latest
-              else {"disclaimer": data["disclaimer"]})

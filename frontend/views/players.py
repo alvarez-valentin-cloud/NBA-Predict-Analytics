@@ -102,4 +102,3 @@ def render() -> None:
                         format_func=lambda s: dict(STATS)[s])
         ui.show(_recent(stats["games"], stat, dict(STATS)[stat], proj[stat]),
                 alt=f"{stat} en los últimos partidos con la proyección")
-    ui.footer(out["meta"], "No se modelan lesiones ni minutos restringidos.")

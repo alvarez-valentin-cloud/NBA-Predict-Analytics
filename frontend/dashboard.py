@@ -28,14 +28,4 @@ pages = [
     st.Page(evaluation.render, title="Evaluación del modelo", icon=":material/monitoring:", url_path="evaluacion"),
 ]
 
-with st.sidebar:
-    st.markdown("### 🏀 NBA Predict Analytics")
-    st.caption("Proyecto académico de analítica deportiva con Machine Learning.")
-
 st.navigation(pages, position="sidebar").run()
-
-with st.sidebar:
-    st.divider()
-    st.caption("Uso educativo: sin dinero, sin apuestas reales y sin enlaces a casas de apuestas. "
-               "Las probabilidades son estimaciones con incertidumbre, no certezas. Sin logos oficiales: "
-               "los equipos se muestran con su abreviatura.")
