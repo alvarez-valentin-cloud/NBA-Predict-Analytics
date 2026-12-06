@@ -104,8 +104,9 @@ margen y total):
   0.2351, PRA 0.2256 vs 0.2269). ECE: PTS 0.0174 (=), REB 0.0027 (mejor), AST 0.0024 (mejor), PRA ver abajo.
 - Por qué hizo falta G: la NB ata varianza y asimetría; con alpha por nivel la cobertura era buena pero
   P(superar) quedaba ~0.04 baja en todas las líneas (ECE PTS 0.036). G corrige la forma sin tocar la media.
-- Límite conocido: PRA aún muestra tendencia por nivel (quintiles 0.74 a 0.84) y su ECE sale peor que antes con
-  la muestra de 2000 filas (0.0155 vs 0.0084; ver la nota de la Fase 4b sobre la medición con más filas).
+- Límite conocido: PRA aún muestra tendencia por nivel (quintiles 0.72 a 0.84). Su ECE con la muestra por
+  defecto de 2000 filas es ruidoso (0.0155 vs 0.0084 antes); con 20 000 filas y 2000 simulaciones: ECE 0.0188 vs
+  0.0175 (casi igual, +0.0013), Brier 0.2271 vs 0.2284 (mejor), PIT 0.789 vs 0.731 (mejor).
 
 ## Fase 4b (calendario e inferencia): hecha, diciembre 2026
 
