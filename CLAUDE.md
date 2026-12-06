@@ -85,8 +85,9 @@ HOME_TEAM_ID, AWAY_TEAM_ID).
 **Partidos** (`models/saved/game_model.joblib`: `win_model`, `win_source`, `calibrator`, `margin_model`,
 `total_model`, `margin_sigma`, `features`, `meta`; ganadores: Logistic Regression para victoria y Ridge para
 margen y total):
-- Victoria local: accuracy 0.681 (baseline "siempre local" 0.549), ROC-AUC 0.730, Brier 0.2085 (baseline 0.2480).
-- Margen: MAE 11.19 (baseline 12.84), R² 0.214. Total: MAE 15.13, R² 0.097 (débil, documentar).
+- Victoria local: accuracy 0.679 (baseline "siempre local" 0.549), ROC-AUC 0.730, Brier 0.2086 (baseline 0.2481).
+  (Reentrenado el 6-dic-2026 con los 11 partidos en sede neutral; antes 0.681 y 0.2085: el test ganó 9 partidos.)
+- Margen: MAE 11.20 (baseline 12.85), R² 0.213. Total: MAE 15.11, R² 0.097 (débil, documentar).
 - Estable por temporada: accuracy 0.675 (2024-25) y 0.687 (2025-26).
 - Probabilidad local = calibrada con Platt; visitante = 1 − local. Marcadores: local = (total + margen) / 2,
   visitante = (total − margen) / 2.
@@ -226,9 +227,9 @@ margen y total):
 
 ## Pendientes
 
-1. **Reentrenar ambos modelos** para que incluyan los 11 partidos en sede neutral recuperados en la Fase 8 (ya
-   están en `data/processed` y en la base; los modelos actuales se entrenaron sin ellos, 0.08% de los datos).
-   Efecto esperado mínimo; al hacerlo, actualizar las métricas de esta página.
+1. Los modelos se reentrenaron el 6-dic-2026 con los partidos en sede neutral. Jugadores: regresión idéntica a
+   4 decimales; PRA en test ECE 0.0234 y Brier 0.2270 (antes 0.0155 y 0.2256, muestra ruidosa de 2000 filas).
+   **S3 `models/` todavía tiene los modelos anteriores**: subirlos antes de la Fase 9 (con autorización).
 2. Opcional: G específica para PRA si la tendencia por nivel (0.74 a 0.84) importa en el dashboard.
 3. La distribución recalibrada (G) muestra pequeños escalones en algunas probabilidades puntuales (se ve en el
    histograma de la calculadora); no afecta P(superar) ni la calibración medida, pero se podría suavizar.
