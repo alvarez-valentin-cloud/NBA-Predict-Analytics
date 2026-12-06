@@ -11,8 +11,8 @@ está en `docs/PROMPT_MAESTRO.md` (sección 14 = fases, 15 = reglas): léelo al 
 - Cuando des comandos, da la versión de **Windows (PowerShell)** y la de **Ubuntu** si difieren.
 - AWS Academy Learner Lab: presupuesto de 40 USD, sesiones de 4 h, credenciales temporales que se renuevan en cada
   sesión (viven en `~/.aws/credentials`, fuera del repo). Rol disponible: `LabRole` / `LabInstanceProfile`
-  (no se pueden crear roles IAM). **La instancia EC2 está apagada**: no la enciendas ni crees recursos de AWS sin
-  pedir confirmación y estimar el costo antes.
+  (no se pueden crear roles IAM). **No enciendas la instancia EC2 ni crees o modifiques recursos de AWS** sin pedir confirmación y
+  estimar el costo antes (la enciende el usuario).
 - **No leas, imprimas ni subas** `.env`, `*.pem`, `~/.aws/`, tokens de GitHub ni credenciales. Nunca los pegues
   en commits, logs o respuestas.
 
@@ -42,8 +42,8 @@ está en `docs/PROMPT_MAESTRO.md` (sección 14 = fases, 15 = reglas): léelo al 
 | 6 FastAPI (`backend/main.py`, `routes/`, `schemas/`, `services/`) | Hecha (ver sección 6) |
 | 7 Streamlit (`frontend/`, `.streamlit/config.toml`) | Hecha (ver sección 7) |
 | 8 Integración y pruebas (`scripts/daily.py`, `scripts/doctor.py`) | Hecha (ver sección 8) |
-| 9 Despliegue EC2 (`deploy/`, `scripts/sync_from_s3.py`, `docs/DESPLIEGUE_EC2.md`) | **En curso**: archivos listos y probados en contenedor; falta ejecutar en AWS (con autorización) |
-| 10 Documentación | Pendiente |
+| 9 Despliegue EC2 (`deploy/`, `scripts/sync_from_s3.py`, `docs/DESPLIEGUE_EC2.md`) | Hecha (ver sección 9) |
+| 10 Documentación | **Siguiente** |
 
 ### Datos y particiones (fecha de referencia: diciembre 2026)
 
@@ -225,7 +225,7 @@ margen y total):
 - Latencias locales: GET 5-20 ms (búsqueda de jugadores ~170 ms), POST de predicción 0.2-0.25 s.
 - `docs/ERRORES_COMUNES.md`: síntomas, causas y soluciones de rutina, API, dashboard y pruebas.
 
-## Fase 9 (despliegue EC2): en curso, diciembre 2026
+## Fase 9 (despliegue EC2): hecha, 6-dic-2026
 
 - `deploy/setup_ec2.sh` (instalador idempotente para Ubuntu 24.04): paquetes, swap de 2 GB, `.venv`, PostgreSQL con
   contraseña aleatoria en `.env` (600, nunca se imprime), sync desde S3, carga completa, systemd y Nginx.
@@ -238,7 +238,19 @@ margen y total):
 - Probado en un contenedor `ubuntu:24.04` limpio: instalación completa, carga en ~14 s, API y dashboard detrás de
   Nginx (capturas con Playwright). Memoria medida: API ~0.7 GB, Streamlit ~0.2 GB, PostgreSQL ~0.1 GB:
   t3.small (2 GB) sí, t3.micro no. Botón "Deploy" de Streamlit oculto (`toolbarMode = "viewer"`).
-- Costo estimado (us-east-1): ~4.70 USD/mes con 4 h/día; ~20 USD/mes 24/7. Detalle en `docs/DESPLIEGUE_EC2.md`.
+- Costo estimado (us-east-1) con t3.small: ~4.70 USD/mes con 4 h/día. Detalle en `docs/DESPLIEGUE_EC2.md`.
+- **Instancia real** (`i-0f11dc2218d327029`, nombre `Webserverm4`, llave `Webserverm4.pem` en Descargas del usuario):
+  **m4.large** (8 GB, ~0.10 USD/h), **Ubuntu 26.04** (solo Python 3.14: el instalador pone Python 3.12 con `uv`),
+  disco gp3 de 50 GB, rol `LabInstanceProfile`. Es **compartida** con otros proyectos del usuario (`etldb` en su
+  PostgreSQL 18, `mi_app`, `proyecto`...): la app vive en `~/nba-predict`; `~/NBA-Predict-Analytics` y
+  `~/NBA-Predict-Analytic` son esqueletos viejos del 1-dic que no se tocaron. Con 4 h/día cuesta ~16.6 USD/mes
+  (12 de instancia + 0.6 de IPv4 + 4 del disco).
+- Security Group `sg-0c1bf77fdf364bfeb` (launch-wizard-3): se agregó 80/tcp solo para la IP del usuario (cambia
+  con su proveedor; si no abre el dashboard, actualizar esa regla). Ya existían 22 y 5000 abiertos a 0.0.0.0/0
+  (no se tocaron; se recomendó restringirlos).
+- Verificado desde el PC: dashboard en `http://<IP>/` (3 vistas con Playwright), `/api/docs`, `/api/health` ok,
+  predicción ~0.5 s, puertos 8000/8501/5432 cerrados desde fuera; sync sin cambios no toca la base. Memoria: API
+  ~0.68 GB, Streamlit ~0.08 GB.
 
 ## Pendientes
 
