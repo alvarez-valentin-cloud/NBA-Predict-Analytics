@@ -91,8 +91,8 @@ scp -i <llave.pem> nba_code.tar.gz ubuntu@<IP>:~
 En la EC2:
 
 ```
-mkdir -p ~/NBA-Predict-Analytics && tar -xzf ~/nba_code.tar.gz -C ~/NBA-Predict-Analytics
-bash ~/NBA-Predict-Analytics/deploy/setup_ec2.sh <nombre-del-bucket> us-east-1
+mkdir -p ~/nba-predict && tar -xzf ~/nba_code.tar.gz -C ~/nba-predict
+bash ~/nba-predict/deploy/setup_ec2.sh <nombre-del-bucket> us-east-1
 ```
 
 El instalador tarda unos 5 minutos y es idempotente: se puede repetir sin problema. Hace lo siguiente:
@@ -115,8 +115,8 @@ En el PC: `git -c core.autocrlf=false archive -o nba_code.tar.gz HEAD` y luego `
 En la EC2:
 
 ```
-tar -xzf ~/nba_code.tar.gz -C ~/NBA-Predict-Analytics
-bash ~/NBA-Predict-Analytics/deploy/update_code.sh ~/nba_code.tar.gz
+tar -xzf ~/nba_code.tar.gz -C ~/nba-predict
+bash ~/nba-predict/deploy/update_code.sh ~/nba_code.tar.gz
 ```
 
 ## Operación diaria
@@ -131,7 +131,7 @@ bash ~/NBA-Predict-Analytics/deploy/update_code.sh ~/nba_code.tar.gz
 | Ver el estado | `systemctl status nba-api nba-dashboard nginx postgresql` y `systemctl list-timers nba-sync.timer` |
 | Ver los registros | `journalctl -u nba-api -n 50`, `journalctl -u nba-sync -n 50` (o `-u nba-dashboard`) |
 | Reiniciar | `sudo systemctl restart nba-api nba-dashboard` |
-| Diagnóstico | `cd ~/NBA-Predict-Analytics && .venv/bin/python -m scripts.doctor --max-age-days 7` |
+| Diagnóstico | `cd ~/nba-predict && .venv/bin/python -m scripts.doctor --max-age-days 7` |
 
 ## Apagar y eliminar recursos al terminar
 

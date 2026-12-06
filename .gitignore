@@ -8,3 +8,6 @@ data/
 
 # modelos y métricas: viajan por S3 (datos sujetos a los términos de NBA.com)
 models/saved/
+
+# instalador de la EC2
+.uv-bootstrap/

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # =====================================================================================================
-# NBA Predict Analytics: instalación en EC2 (Ubuntu 24.04). Idempotente: se puede volver a ejecutar.
+# NBA Predict Analytics: instalación en EC2 (Ubuntu 24.04 o 26.04). Idempotente: se puede volver a ejecutar.
 #
 #   bash deploy/setup_ec2.sh <nombre-del-bucket> [region]
 #
-# Hace: paquetes (Python 3.12, PostgreSQL 16, Nginx), swap de 2 GB, entorno virtual, base de datos con
+# Hace: paquetes (PostgreSQL, Nginx), Python 3.12 (el del PC; si el sistema no lo trae, con uv), swap si hay menos
+# de 4 GB de RAM, entorno virtual, base de datos con
 # contraseña aleatoria (se guarda en .env con permisos 600; nunca se imprime), descarga de S3 (rol de la
 # instancia LabInstanceProfile, sin llaves), carga completa de PostgreSQL, servicios systemd y Nginx.
 #
@@ -33,11 +34,19 @@ cd "$APP"
 step "1/8 Paquetes del sistema"
 export DEBIAN_FRONTEND=noninteractive
 $SUDO apt-get update -qq
-$SUDO apt-get install -y -qq python3.12 python3.12-venv python3-pip postgresql nginx curl ca-certificates >/dev/null
-python3.12 --version
+$SUDO apt-get install -y -qq python3-venv postgresql nginx curl ca-certificates >/dev/null
+# Python 3.12, igual que en el PC donde se entrenan los modelos (los joblib dependen de las versiones)
+if apt-cache show python3.12-venv >/dev/null 2>&1; then
+    $SUDO apt-get install -y -qq python3.12 python3.12-venv >/dev/null
+    PY_MODE=system
+else
+    PY_MODE=uv   # p. ej. Ubuntu 26.04 solo trae 3.14: uv instala un Python 3.12 independiente (sin tocar el del sistema)
+fi
+echo "Python 3.12 por: ${PY_MODE}"
 
-step "2/8 Swap de 2 GB (la t3.small tiene 2 GB de RAM)"
-if [ "$HAS_SYSTEMD" = "1" ] && ! swapon --show | grep -q /swapfile; then
+step "2/8 Swap de 2 GB (solo si hay menos de 4 GB de RAM, p. ej. t3.small)"
+MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+if [ "$HAS_SYSTEMD" = "1" ] && [ "$MEM_MB" -lt 4000 ] && ! swapon --show | grep -q /swapfile; then
     $SUDO fallocate -l 2G /swapfile && $SUDO chmod 600 /swapfile && $SUDO mkswap /swapfile >/dev/null
     $SUDO swapon /swapfile
     grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' | $SUDO tee -a /etc/fstab >/dev/null
@@ -45,7 +54,17 @@ fi
 swapon --show 2>/dev/null || true
 
 step "3/8 Entorno virtual e instalación de requirements.txt"
-[ -d .venv ] || as_user python3.12 -m venv .venv
+if [ ! -x .venv/bin/python ]; then
+    if [ "$PY_MODE" = "system" ]; then
+        as_user python3.12 -m venv .venv
+    else
+        UVB="$APP/.uv-bootstrap"
+        [ -x "$UVB/bin/uv" ] || { as_user python3 -m venv "$UVB" && as_user "$UVB/bin/pip" install -q uv; }
+        as_user "$UVB/bin/uv" python install 3.12
+        as_user "$UVB/bin/uv" venv --seed --python 3.12 .venv
+    fi
+fi
+as_user .venv/bin/python --version
 as_user .venv/bin/pip install -q --upgrade pip
 as_user .venv/bin/pip install -q -r requirements.txt
 as_user .venv/bin/python -c "import sklearn, fastapi, streamlit; print('scikit-learn', sklearn.__version__)"
