@@ -1,4 +1,4 @@
-﻿"""
+"""
 models/training/train_players.py
 Entrena y evalúa los modelos de JUGADORES: un regresor independiente para puntos, rebotes y
 asistencias (PRA = suma) y la distribución predictiva que permite calcular probabilidades.
@@ -92,11 +92,18 @@ def run(quick: bool, tune: bool, max_rows_slow: int, pra_rows: int, pra_sims: in
                                                                 for s in STATS)) for k in ("last10", "season")}
 
     # ---------------------------------------------------------------- distribución y calibración
-    dist_val = PropDistribution.fit(pd.DataFrame(val_mu), va[[f"Y_{s}" for s in STATS]].rename(
-        columns={f"Y_{s}": s for s in STATS}), seed=C.SEED)
-    prop_cal = evaluate_prop_calibration(
-        dist_val, pd.DataFrame(te_mu), te[[f"Y_{s}" for s in STATS]].rename(columns={f"Y_{s}": s for s in STATS}),
-        pra_rows=pra_rows, pra_sims=pra_sims, seed=C.SEED)
+    # oficial: alpha por nivel + recalibración G del PIT; referencia "antes": alpha global sin G.
+    # Ambas se ajustan SOLO con VAL y se evalúan en TEST.
+    y_val = va[[f"Y_{s}" for s in STATS]].rename(columns={f"Y_{s}": s for s in STATS})
+    y_te = te[[f"Y_{s}" for s in STATS]].rename(columns={f"Y_{s}": s for s in STATS})
+    dist_val = PropDistribution.fit(pd.DataFrame(val_mu), y_val, seed=C.SEED, by_level=True)
+    dist_val_global = PropDistribution.fit(pd.DataFrame(val_mu), y_val, seed=C.SEED,
+                                             by_level=False, recalibrate=False)
+    with C.timer("Calibración de probabilidades en TEST (nueva y original)"):
+        prop_cal = evaluate_prop_calibration(dist_val, pd.DataFrame(te_mu), y_te,
+                                             pra_rows=pra_rows, pra_sims=pra_sims, seed=C.SEED)
+        prop_cal_global = evaluate_prop_calibration(dist_val_global, pd.DataFrame(te_mu), y_te,
+                                                    pra_rows=pra_rows, pra_sims=pra_sims, seed=C.SEED)
 
     # ---------------------------------------------------------------- 3. modelo de producción
     final_models = {}
@@ -106,7 +113,7 @@ def run(quick: bool, tune: bool, max_rows_slow: int, pra_rows: int, pra_sims: in
             fit_df = C.subsample(allx, max_rows_slow) if selected[stat] in C.SLOW_MODELS else allx
             final_models[stat] = clone(candidates[stat][selected[stat]]).fit(fit_df[feats], fit_df[target])
 
-    # reajusta alpha y correlación con residuos combinados de VAL y TEST
+    # reajusta alpha (por nivel) y correlación con residuos combinados de VAL y TEST (fuera de muestra)
     va_te = pd.concat([va, te], ignore_index=True)
     va_te_mu = {s: np.concatenate([val_mu[s], te_mu[s]]) for s in STATS}
     dist_final = PropDistribution.fit(
@@ -135,6 +142,9 @@ def run(quick: bool, tune: bool, max_rows_slow: int, pra_rows: int, pra_sims: in
         "test_regression": test_stats,
         "naive_test": naive_test,
         "test_probability_calibration": prop_cal,
+        "test_probability_calibration_global_alpha": prop_cal_global,
+        "dispersion_val": dist_val.summary(),
+        "dispersion_final": dist_final.summary(),
         "alphas_final": dist_final.alphas,
         "corr_final": dist_final.corr.tolist(),
         "trained_at": bundle["meta"]["trained_at"],
@@ -149,18 +159,35 @@ def run(quick: bool, tune: bool, max_rows_slow: int, pra_rows: int, pra_sims: in
         "AST": te["Y_AST"], "AST_PRED": te_mu["AST"],
         "PRA": te["Y_PRA"], "PRA_PRED": pra_te,
     }).to_parquet(C.SAVED_DIR / "test_predictions_players.parquet", index=False)
+    # predicciones de VAL (modelo entrenado solo con TRAIN): permiten reajustar la dispersión sin reentrenar
+    pd.DataFrame({"GAME_ID": va["GAME_ID"], "GAME_DATE": va["GAME_DATE"], "PLAYER_ID": va["PLAYER_ID"],
+                  **{s: va[f"Y_{s}"] for s in STATS}, **{f"{s}_PRED": val_mu[s] for s in STATS}}
+                 ).to_parquet(C.SAVED_DIR / "val_predictions_players.parquet", index=False)
 
     print("\n=== RESULTADOS EN TEST (regresión) ===")
     for k in (*STATS, "PRA"):
         m = test_stats[k]
         b10 = naive_test[k]["last10"]["rmse"]
         print(f"  {k:4s} -> MAE {m['mae']:.2f} | RMSE {m['rmse']:.2f} (L10 RMSE {b10:.2f}) | R2 {m['r2']:.3f}")
+    print("\n=== DISPERSIÓN (alpha de la Binomial Negativa, modelo final) ===")
+    for k in STATS:
+        cv = dist_final.curves.get(k)
+        tramos = (" | por nivel: " + ", ".join(f"mu {c:.1f}->{a:.3f}" for c, a in zip(cv["centers"], cv["alphas"]))
+                  if cv else " | sin curva por nivel")
+        print(f"  {k:4s} -> alpha global {dist_final.alphas[k]:.3f}{tramos}")
     print("\n=== CALIBRACIÓN DE PROBABILIDADES EN TEST (líneas X.5) ===")
-    for k in (*STATS, "PRA"):
-        pc = prop_cal[k]
-        print(f"  {k:4s} -> Brier {pc['brier']:.4f} (clim {pc['brier_climatology']:.4f}) | "
-              f"ECE {pc['ece']:.4f} | cobertura 80% {pc['coverage_80']:.3f}")
-    print("\nGuardado en models/saved/: player_models.joblib, metrics_players.json, test_predictions_players.parquet")
+    print("  cobertura 80%: observada vs esperada del intervalo discreto; PIT debe ser ~0.80")
+    for label, pcs in (("alpha por nivel + recalibración G", prop_cal),
+                         ("alpha global, sin G (antes)", prop_cal_global)):
+        print(f"  [{label}]")
+        for k in (*STATS, "PRA"):
+            pc = pcs[k]
+            by = " ".join(f"{g['coverage_80_pit']:.2f}" for g in pc["coverage_80_pit_by_level"])
+            print(f"    {k:4s} -> Brier {pc['brier']:.4f} (clim {pc['brier_climatology']:.4f}) | "
+                  f"ECE {pc['ece']:.4f} | cob {pc['coverage_80']:.3f} vs {pc['coverage_80_nominal']:.3f} | "
+                  f"PIT {pc['coverage_80_pit']:.3f} (quintiles: {by})")
+    print("\nGuardado en models/saved/: player_models.joblib, metrics_players.json, "
+          "test_predictions_players.parquet, val_predictions_players.parquet")
 
 
 def main() -> None:

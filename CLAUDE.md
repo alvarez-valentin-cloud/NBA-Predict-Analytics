@@ -1,0 +1,162 @@
+﻿# NBA Predict Analytics: contexto del proyecto para Claude Code
+
+Proyecto académico en Python (usuario en México, idioma de trabajo: **español**). El prompt maestro original
+está en `docs/PROMPT_MAESTRO.md` (sección 14 = fases, 15 = reglas): léelo al empezar, define alcance, fases y reglas. Este archivo resume el
+**estado actual** y las decisiones ya tomadas. Si algo aquí contradice el código real, manda el código.
+
+## Entorno del usuario
+
+- Windows 11, PowerShell, entorno virtual `.venv` en la raíz (`C:\Users\alvar\ML\NBA-Predict-Analytics`).
+- Ejecutar siempre desde la raíz con `python -m paquete.modulo` y con el `.venv` activo.
+- Cuando des comandos, da la versión de **Windows (PowerShell)** y la de **Ubuntu** si difieren.
+- AWS Academy Learner Lab: presupuesto de 40 USD, sesiones de 4 h, credenciales temporales que se renuevan en cada
+  sesión (viven en `~/.aws/credentials`, fuera del repo). Rol disponible: `LabRole` / `LabInstanceProfile`
+  (no se pueden crear roles IAM). **La instancia EC2 está apagada**: no la enciendas ni crees recursos de AWS sin
+  pedir confirmación y estimar el costo antes.
+- **No leas, imprimas ni subas** `.env`, `*.pem`, `~/.aws/`, tokens de GitHub ni credenciales. Nunca los pegues
+  en commits, logs o respuestas.
+
+## Reglas del proyecto (del prompt maestro)
+
+- No inventar estadísticas ni resultados. No presentar predicciones como certezas. Mostrar siempre fecha de
+  generación, temporada analizada y advertencia de incertidumbre.
+- Sin data leakage: toda variable usa solo partidos anteriores (`shift(1)` antes de medias móviles); partición
+  temporal; el escalado va dentro de pipelines ajustados solo con train.
+- Sin APIs de pago. Sin servicios caros de AWS (RDS, SageMaker, etc.). Una sola EC2 + S3.
+- Probabilidades de líneas por distribución predictiva o simulación, nunca porcentajes inventados.
+- Trabajar **por fases** y no pasar a la siguiente sin verificar la actual (código, comandos de ejecución,
+  pruebas y errores comunes). Priorizar que funcione sobre el diseño visual.
+- Uso educativo: el dashboard puede parecer una casa de apuestas en estilo, pero **sin dinero, sin apuestas
+  reales y sin enlaces a casas de apuestas**. Sin logos de la NBA (marcas); usar insignias con abreviaturas.
+
+## Hecho hasta ahora
+
+| Fase | Estado |
+|---|---|
+| 1 Arquitectura | Hecha |
+| 2 Datos (`etl/extract.py`, `storage/s3_client.py`) | Hecha. Datos 2015-16 a la fecha en `data/raw` y en S3 |
+| 3 ETL y features (`etl/transform.py`, `features.py`, `load.py`) | Hecha (`python -m pytest -q`: 28 pruebas) |
+| 4 Modelos (`models/...`, `scripts/check_games.py`) | Hecha, con dispersión por nivel y recalibración G |
+| 4b Calendario e inferencia (`etl/schedule.py`, `models/inference.py`) | Hecha (ver sección 4b) |
+| 5 PostgreSQL | **Siguiente** |
+| 5 a 10 | Pendientes (PostgreSQL, FastAPI, Streamlit, integración, EC2, documentación) |
+
+### Datos y particiones (fecha de referencia: diciembre 2026)
+
+- Partición temporal por temporadas: train 2015-16 a 2022-23, val 2023-24, test 2024-25 y 2025-26,
+  **live** 2026-27 (en curso). Las métricas oficiales (selección en val, evaluación en test) nunca la usan.
+  **Decisión (dic 2026):** el *modelo de producción* sí se reajusta con todos los partidos ya jugados, incluida la
+  temporada live (`allx` en `train_games.py` y `train_players.py`), porque son los datos más recientes. No es
+  leakage: solo afecta a predicciones de partidos futuros.
+- Los partidos **en curso** al extraer llegan con `WL` vacío y estadísticas parciales: `etl/transform.py` los
+  descarta (`rows_unfinished_games` en `quality_report.json`).
+- Entrenamiento solo con temporada regular. Jugadores: `PRIOR_GAMES >= 5` y `MIN_L10 >= 10`.
+- 83 variables para partidos y 55 para jugadores (catálogo en `data/features/feature_catalog.json`).
+- `data/` y `models/saved/` no van a Git (datos sujetos a los términos de NBA.com). Viajan por S3
+  (`python -m storage.s3_client up|down|ls|ensure`). El bucket está en la variable `S3_BUCKET` de `.env`.
+
+### Restricción clave: la NBA API no responde desde AWS
+
+`stats.nba.com` descarta conexiones de IPs de nube (AWS, GCP, Azure). Por eso **extracción, ETL y entrenamiento
+corren en el PC del usuario**, y EC2 solo sirve (API, dashboard, PostgreSQL) usando lo que descarga de S3.
+Las predicciones se generan en el PC y se suben a `predictions/` (patrón snapshot).
+
+Rutina diaria en el PC (Windows y Ubuntu, iguales):
+```
+python -m etl.extract --start-year 2026   # temporada en curso (las pasadas ya están en disco)
+python -m etl.load                        # processed + features
+python -m etl.schedule                    # calendario -> data/raw/schedule/schedule_2026-27.parquet
+python -m models.inference --days 3       # -> data/predictions/<fecha>/ y data/predictions/latest/
+python -m models.inference --upload       # además sube a S3 predictions/ (requiere credenciales vigentes)
+```
+Calendario: la CDN (`scheduleLeagueV2.json` y `_1.json`) da **403** incluso con cabeceras de navegador;
+`nba_api.stats.endpoints.scheduleleaguev2` **funciona** (nba_api 1.12.0) y es la fuente de `etl/schedule.py`.
+Plan C ya implementado: `python -m etl.schedule --file calendario.csv` (columnas mínimas GAME_ID, GAME_DATE,
+HOME_TEAM_ID, AWAY_TEAM_ID).
+
+### Resultados en test (temporadas nunca vistas)
+
+**Partidos** (`models/saved/game_model.joblib`: `win_model`, `win_source`, `calibrator`, `margin_model`,
+`total_model`, `margin_sigma`, `features`, `meta`; ganadores: Logistic Regression para victoria y Ridge para
+margen y total):
+- Victoria local: accuracy 0.681 (baseline "siempre local" 0.549), ROC-AUC 0.730, Brier 0.2085 (baseline 0.2480).
+- Margen: MAE 11.19 (baseline 12.84), R² 0.214. Total: MAE 15.13, R² 0.097 (débil, documentar).
+- Estable por temporada: accuracy 0.675 (2024-25) y 0.687 (2025-26).
+- Probabilidad local = calibrada con Platt; visitante = 1 − local. Marcadores: local = (total + margen) / 2,
+  visitante = (total − margen) / 2.
+- **Niveles de confianza** (decisión tomada): usar niveles amplios en lugar de bandas finas. Favorito con
+  probabilidad menor a 70% → acierto histórico ~60%. Favorito con 70% o más → ~79%. Mostrar junto al nivel su
+  acierto histórico. No reajustar la calibración para "arreglar" bandas intermedias (sería sobreajustar al ruido).
+
+**Jugadores** (`models/saved/player_models.joblib`, claves: `models`, `dist`, `selected`, `features`, `filters`,
+`meta`; ganador HistGradientBoosting en PTS, REB y AST; PRA = suma):
+- R² PTS 0.493, REB 0.437, AST 0.490, PRA 0.550. RMSE modelo vs promedio de últimos 10: PTS 6.19 vs 6.38,
+  REB 2.55 vs 2.64, AST 1.88 vs 1.95, PRA 7.96 vs 8.24 (mejora modesta, es normal; documentarlo).
+- Probabilidades (`models/probability.py`, `PropDistribution`): Binomial Negativa con **alpha por nivel** (MLE
+  en 8 tramos de la media proyectada, interpolación log-log) + **recalibración G del PIT** (F_cal = G(F_NB)),
+  ambas ajustadas solo con VAL; Monte Carlo con cópula gaussiana para PRA. Modelos guardados antes del cambio
+  siguen funcionando (sin curvas ni G = comportamiento original).
+- **Cobertura del 80%: cómo medirla (decisión tomada).** Con conteos enteros el intervalo [q10, q90] con extremos
+  contiene más del 80% (sobre todo con medias bajas), así que `coverage_80` se compara con `coverage_80_nominal`
+  y la meta de 0.80 se mide con `coverage_80_pit` (PIT aleatorizado), también por quintil de la media.
+- Resultado en test (nuevo vs antes): PIT 80% PTS 0.795 (antes 0.703), REB 0.797 (0.783), AST 0.805 (0.791),
+  PRA 0.796 (0.745); quintiles de PTS 0.78-0.82 (antes 0.56-0.86). Brier igual o mejor en todo (PTS 0.2339 vs
+  0.2351, PRA 0.2256 vs 0.2269). ECE: PTS 0.0174 (=), REB 0.0027 (mejor), AST 0.0024 (mejor), PRA ver abajo.
+- Por qué hizo falta G: la NB ata varianza y asimetría; con alpha por nivel la cobertura era buena pero
+  P(superar) quedaba ~0.04 baja en todas las líneas (ECE PTS 0.036). G corrige la forma sin tocar la media.
+- Límite conocido: PRA aún muestra tendencia por nivel (quintiles 0.74 a 0.84) y su ECE sale peor que antes con
+  la muestra de 2000 filas (0.0155 vs 0.0084; ver la nota de la Fase 4b sobre la medición con más filas).
+
+## Fase 4b (calendario e inferencia): hecha, diciembre 2026
+
+- `etl/schedule.py`: calendario con `scheduleleaguev2`; esquema propio (`GAME_ID`, `GAME_DATE`, `STATUS`
+  scheduled/live/final, equipos, `SEASON_TYPE` por prefijo del GAME_ID: 002 = temporada regular).
+- `models/inference.py`: reutiliza **las mismas funciones** de `etl/features.py` añadiendo filas futuras con
+  estadísticas en cero (nunca entran en sus propias variables). Verificado con datos reales: cortando el
+  historial al 27-nov-2026, las variables coinciden con las del ETL (diferencia máxima 1e-16). Varios partidos de
+  un equipo en el horizonte = cada uno como "su próximo partido" con la información de hoy; descanso y
+  back-to-back salen del calendario.
+- Plantilla probable: último partido del jugador con ese equipo dentro de los últimos 5 del equipo + filtros de
+  rotación. Contra lo real (27-nov): 207 de 214 jugadores de rotación detectados, pero 47 incluidos no jugaron
+  (lesiones o descansos): no hay fuente gratuita de bajas; se avisa en `meta.json` y en consola.
+- Salida: `data/predictions/<fecha local>/` y `latest/`: `games.parquet` (P local/visitante, favorito, nivel de
+  confianza con acierto histórico calculado de `test_predictions_games.parquet`, margen, total, marcadores,
+  descanso), `players.parquet` (PTS/REB/AST/PRA: proyección, q10/q50/q90, línea por defecto X.5 con P(superar) y
+  P(por debajo), más L5, L10, temporada, vs rival, misma sede y minutos) y `meta.json` (fecha de generación,
+  temporada, datos hasta, advertencia). La API recalculará líneas personalizadas con `dist.probs`.
+- Pruebas: 28 en total (`tests/test_dispersion.py`, `test_inference.py`, `test_transform.py` nuevas).
+
+## Pendientes
+
+1. **Sedes neutrales (Fase 3, bug previo):** NBA.com escribe "@" para ambos equipos (México, París, semifinales
+   de la Copa en Las Vegas, etc.) y `clean_team_logs` descarta esos partidos (11 en el historial, 0.08%).
+   Solución propuesta: descargar el calendario de temporadas pasadas con `etl.schedule --season` y tomar de ahí
+   el local designado; después reprocesar y reentrenar ambos modelos.
+2. Subir predicciones a S3 (`python -m models.inference --upload`): requiere credenciales vigentes del Learner
+   Lab y autorización del usuario.
+3. Opcional: G específica para PRA si la tendencia por nivel (0.74 a 0.84) importa en el dashboard.
+4. Fase 5 (PostgreSQL).
+
+## Plan de las fases siguientes
+
+- **5 PostgreSQL + SQLAlchemy 2.x:** tablas `teams`, `players`, `games`, `team_game_stats`, `player_game_stats`,
+  `predictions`, `evaluations`, `model_registry`. Datos pesados en S3 (Parquet); Postgres guarda lo consultable.
+- **6 FastAPI + Pydantic:** endpoints del prompt maestro (`/games`, `/teams`, `/players`, `/players/{id}/stats`,
+  `/predict/game|player|pra|probability`, `/predictions/history`, `/model/metrics`), modelos cargados con joblib,
+  manejo de errores, Swagger.
+- **7 Streamlit:** tema oscuro (`.streamlit/config.toml`), CSS propio, Plotly. Secciones: dashboard, análisis de
+  partidos, análisis de jugadores, calculadora de probabilidades (línea editable, histograma con la línea y zonas
+  superar y no superar) y evaluación del modelo. No multiplicar probabilidades de varias selecciones
+  (están correlacionadas).
+- **8 Integración y pruebas. 9 Despliegue EC2** (Ubuntu 24.04, t3.small, systemd, Nginx, rol `LabInstanceProfile`,
+  puertos 8000, 8501 y 5432 cerrados al exterior, IP pública cambia al reiniciar, **misma versión de
+  scikit-learn que en el PC**, ver `meta` del modelo). Control de costos: apagar al terminar, sin Elastic IP.
+  **10 Documentación:** los 17 entregables del prompt maestro (CRISP-DM, diccionario de datos, limitaciones, etc.).
+
+## Estilo de trabajo esperado
+
+- Responde en español, claro y directo. Explica qué vas a hacer, qué archivos tocas y cómo probarlo.
+- Antes de afirmar que algo funciona, ejecútalo (pytest, el módulo, una consulta real). Si no pudiste probarlo, dilo.
+- Cambios pequeños y verificables. No reescribas módulos que ya pasan sus pruebas sin motivo.
+- Commits en español, sin archivos de datos, modelos ni secretos. No hagas `git push` sin que el usuario lo pida.
+- Si dudas entre dos caminos y la decisión cuesta dinero (AWS) o es difícil de revertir, pregunta primero.

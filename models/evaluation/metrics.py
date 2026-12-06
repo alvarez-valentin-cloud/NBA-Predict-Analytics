@@ -1,4 +1,4 @@
-﻿"""
+"""
 models/evaluation/metrics.py
 Métricas de regresión, clasificación y calibración de probabilidades.
 """
@@ -55,12 +55,25 @@ def _prob_report(p, o, bins: int = 10) -> dict:
             "calibration": calibration_table(o, p, bins)}
 
 
+def _coverage_by_level(mu, u, n_groups: int = 5) -> list[dict]:
+    """Cobertura PIT del 80% por quintil de la media proyectada (¿sirve igual para todos los niveles?)."""
+    df = pd.DataFrame({"mu": np.asarray(mu, dtype=float), "inside": (u >= 0.1) & (u <= 0.9)})
+    df["g"] = pd.qcut(df["mu"], n_groups, duplicates="drop")
+    g = df.groupby("g", observed=True).agg(n=("inside", "size"), mu=("mu", "mean"), coverage=("inside", "mean"))
+    return [{"range": str(i), "n": int(r.n), "mean_mu": float(r.mu), "coverage_80_pit": float(r.coverage)}
+            for i, r in g.iterrows()]
+
+
 def evaluate_prop_calibration(dist, mu: pd.DataFrame, y: pd.DataFrame, rel=(0.8, 1.0, 1.2),
                               pra_rows: int = 2000, pra_sims: int = 1500, seed: int = 0) -> dict:
     """
     Evalúa en datos NO vistos las probabilidades de 'superar la línea' que genera la distribución.
     Para cada jugador-partido se prueban varias líneas (cerca y lejos de la media) del tipo X.5.
-    También mide la cobertura del intervalo central del 80%.
+    Cobertura del intervalo central del 80% (tres lecturas complementarias):
+      * coverage_80: fracción de valores reales dentro de [q10, q90] (extremos incluidos).
+      * coverage_80_nominal: lo que la propia distribución espera de ese intervalo. Con conteos
+        enteros es MAYOR que 0.80 (sobre todo en medias bajas), así que coverage_80 se compara con esta.
+      * coverage_80_pit: fracción de PIT aleatorizado en [0.1, 0.9]; debe ser ~0.80 si está calibrada.
     """
     out = {}
     for s in STATS:
@@ -74,6 +87,10 @@ def evaluate_prop_calibration(dist, mu: pd.DataFrame, y: pd.DataFrame, rel=(0.8,
         report = _prob_report(np.concatenate(ps), np.concatenate(os_))
         lo, hi = dist.quantile(s, m, 0.10), dist.quantile(s, m, 0.90)
         report["coverage_80"] = float(np.mean((obs >= lo) & (obs <= hi)))
+        report["coverage_80_nominal"] = float(np.mean(dist.cdf(s, m, hi) - dist.cdf(s, m, lo - 1)))
+        u = dist.pit(s, m, obs, seed=seed)
+        report["coverage_80_pit"] = float(np.mean((u >= 0.1) & (u <= 0.9)))
+        report["coverage_80_pit_by_level"] = _coverage_by_level(m, u)
         out[s] = report
 
     # PRA: Monte Carlo conjunto sobre una muestra de filas (es costoso)
@@ -91,5 +108,10 @@ def evaluate_prop_calibration(dist, mu: pd.DataFrame, y: pd.DataFrame, rel=(0.8,
     report = _prob_report(np.concatenate(ps), np.concatenate(os_))
     lo, hi = np.quantile(sims["PRA"], 0.10, axis=1), np.quantile(sims["PRA"], 0.90, axis=1)
     report["coverage_80"] = float(np.mean((y_pra >= lo) & (y_pra <= hi)))
+    pra = sims["PRA"]
+    report["coverage_80_nominal"] = float(np.mean(((pra >= lo[:, None]) & (pra <= hi[:, None])).mean(axis=1)))
+    u = (pra < y_pra[:, None]).mean(axis=1) + rng.random(len(y_pra)) * (pra == y_pra[:, None]).mean(axis=1)
+    report["coverage_80_pit"] = float(np.mean((u >= 0.1) & (u <= 0.9)))
+    report["coverage_80_pit_by_level"] = _coverage_by_level(mu_pra, u)
     out["PRA"] = report
     return out

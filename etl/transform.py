@@ -82,6 +82,13 @@ def clean_team_logs(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     df = df.dropna(subset=["PTS", "FGM", "FGA", "REB", "AST", "TOV"])
     report["rows_missing_core_stats"] = int(n - len(df))
 
+    # partidos EN CURSO al momento de la extracción: llegan con estadísticas parciales y WL vacío.
+    # Se descartan (sus jugadores caen después al no tener contexto de equipo).
+    n = len(df)
+    if "WL" in df.columns:
+        df = df[df["WL"].isin(["W", "L"])]
+    report["rows_unfinished_games"] = int(n - len(df))
+
     # cada partido debe tener exactamente dos filas (una por equipo)
     count = df.groupby("GAME_ID")["TEAM_ID"].transform("count")
     report["rows_incomplete_games"] = int((count != 2).sum())

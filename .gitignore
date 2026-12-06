@@ -3,3 +3,8 @@
 .env
 data/
 .venv/
+
+.claude/
+
+# modelos y métricas: viajan por S3 (datos sujetos a los términos de NBA.com)
+models/saved/
