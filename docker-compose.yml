@@ -1,0 +1,24 @@
+# PostgreSQL local para desarrollo (Fase 5). No se usa en AWS: en EC2 se instala con apt (Fase 9).
+# Uso:  docker compose up -d      (detener: docker compose stop)
+# Solo escucha en 127.0.0.1; la contraseña por defecto es solo para desarrollo local
+# (cámbiala con POSTGRES_PASSWORD en .env y usa la misma en DATABASE_URL).
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: nba-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nba}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nba_local}
+      POSTGRES_DB: ${POSTGRES_DB:-nba_analytics}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - nba_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-nba}"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  nba_pgdata:

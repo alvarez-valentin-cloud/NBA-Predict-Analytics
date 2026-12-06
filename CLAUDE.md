@@ -35,11 +35,12 @@ está en `docs/PROMPT_MAESTRO.md` (sección 14 = fases, 15 = reglas): léelo al 
 |---|---|
 | 1 Arquitectura | Hecha |
 | 2 Datos (`etl/extract.py`, `storage/s3_client.py`) | Hecha. Datos 2015-16 a la fecha en `data/raw` y en S3 |
-| 3 ETL y features (`etl/transform.py`, `features.py`, `load.py`) | Hecha (`python -m pytest -q`: 28 pruebas) |
+| 3 ETL y features (`etl/transform.py`, `features.py`, `load.py`) | Hecha (`python -m pytest -q`: 37 pruebas en total) |
 | 4 Modelos (`models/...`, `scripts/check_games.py`) | Hecha, con dispersión por nivel y recalibración G |
 | 4b Calendario e inferencia (`etl/schedule.py`, `models/inference.py`) | Hecha (ver sección 4b) |
-| 5 PostgreSQL | **Siguiente** |
-| 5 a 10 | Pendientes (PostgreSQL, FastAPI, Streamlit, integración, EC2, documentación) |
+| 5 PostgreSQL (`backend/database/`, `docker-compose.yml`) | Hecha (ver sección 5) |
+| 6 FastAPI | **Siguiente** |
+| 6 a 10 | Pendientes (FastAPI, Streamlit, integración, EC2, documentación) |
 
 ### Datos y particiones (fecha de referencia: diciembre 2026)
 
@@ -68,6 +69,7 @@ python -m etl.load                        # processed + features
 python -m etl.schedule                    # calendario -> data/raw/schedule/schedule_2026-27.parquet
 python -m models.inference --days 3       # -> data/predictions/<fecha>/ y data/predictions/latest/
 python -m models.inference --upload       # además sube a S3 predictions/ (requiere credenciales vigentes)
+python -m backend.database.loader         # PostgreSQL: incremental (estadísticas de los últimos 7 días)
 ```
 Calendario: la CDN (`scheduleLeagueV2.json` y `_1.json`) da **403** incluso con cabeceras de navegador;
 `nba_api.stats.endpoints.scheduleleaguev2` **funciona** (nba_api 1.12.0) y es la fuente de `etl/schedule.py`.
@@ -127,21 +129,42 @@ margen y total):
   temporada, datos hasta, advertencia). La API recalculará líneas personalizadas con `dist.probs`.
 - Pruebas: 28 en total (`tests/test_dispersion.py`, `test_inference.py`, `test_transform.py` nuevas).
 
+## Fase 5 (PostgreSQL + SQLAlchemy 2.x): hecha, diciembre 2026
+
+- Local: `docker compose up -d` (Postgres 16, contenedor `nba-postgres`, solo en 127.0.0.1, volumen `nba_pgdata`).
+  En EC2 se instalará con apt (Fase 9). URL: `DATABASE_URL` o `POSTGRES_*` en `.env` (ver `.env.example`).
+  **Usar `127.0.0.1`, no `localhost`**: en Windows `localhost` intenta IPv6 primero y tarda ~130 s en conectar.
+- `backend/database/models.py`: `teams`, `players` (con `search_name` sin acentos), `games` (jugados +
+  calendario; `status` scheduled/live/final; sin pretemporada), `team_game_stats`, `player_game_stats` (`pra`
+  columna generada), `model_registry`, `evaluations` (split validation/test/live), `prediction_runs`,
+  `game_predictions`, `player_predictions` (formato largo por estadística). Sin redundancia: nombres, rival,
+  P(visitante), favorito y marcadores proyectados se derivan en `queries.py`.
+- `backend/database/loader.py`: UPSERT idempotente (PostgreSQL y SQLite). Primera vez `--create`; diario sin
+  flags (estadísticas de los últimos 7 días, ~4 s); `--full`; `--only pasos`; `--reset` borra y recrea (no hay
+  Alembic: tras cambiar el esquema, `--reset`; tarda ~35 s). Carga completa: 306 602 filas de jugadores en ~28 s;
+  totales verificados contra Parquet.
+- Evaluación **live**: para cada partido se usa la última corrida con `data_as_of < game_date` (sin fuga);
+  partidos: accuracy, Brier, log loss; jugadores: MAE, cobertura [q10, q90], Brier de la línea y tasa de
+  "predicho pero no jugó". `prediction_history` aplica el mismo filtro.
+- `backend/database/queries.py`: funciones para la API (equipos, búsqueda de jugadores, logs de jugador y equipo,
+  próximos partidos con su predicción más reciente, predicciones de jugadores, historial, modelos y métricas).
+- `backend/database/session.py`: `session_scope()` y `get_session()` (dependencia para FastAPI).
+- Pruebas: `tests/test_database.py` (9, SQLite en archivo temporal, sin Postgres).
+- `requirements.txt` estaba roto (solo `scipy`): ahora con versiones fijadas.
+
 ## Pendientes
 
 1. **Sedes neutrales (Fase 3, bug previo):** NBA.com escribe "@" para ambos equipos (México, París, semifinales
    de la Copa en Las Vegas, etc.) y `clean_team_logs` descarta esos partidos (11 en el historial, 0.08%).
    Solución propuesta: descargar el calendario de temporadas pasadas con `etl.schedule --season` y tomar de ahí
    el local designado; después reprocesar y reentrenar ambos modelos.
-2. Subir predicciones a S3 (`python -m models.inference --upload`): requiere credenciales vigentes del Learner
-   Lab y autorización del usuario.
-3. Opcional: G específica para PRA si la tendencia por nivel (0.74 a 0.84) importa en el dashboard.
-4. Fase 5 (PostgreSQL).
+2. Opcional: G específica para PRA si la tendencia por nivel (0.74 a 0.84) importa en el dashboard.
+3. `data/predictions/2026-12-06/` viene de una corrida anterior al arreglo (fecha UTC y con el partido DET-BOS
+   en curso en los datos): conviene borrarla y quitar su corrida de la base (`prediction_runs` run_id 2).
+4. Fase 6 (FastAPI).
 
 ## Plan de las fases siguientes
 
-- **5 PostgreSQL + SQLAlchemy 2.x:** tablas `teams`, `players`, `games`, `team_game_stats`, `player_game_stats`,
-  `predictions`, `evaluations`, `model_registry`. Datos pesados en S3 (Parquet); Postgres guarda lo consultable.
 - **6 FastAPI + Pydantic:** endpoints del prompt maestro (`/games`, `/teams`, `/players`, `/players/{id}/stats`,
   `/predict/game|player|pra|probability`, `/predictions/history`, `/model/metrics`), modelos cargados con joblib,
   manejo de errores, Swagger.

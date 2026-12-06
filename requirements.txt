@@ -1,1 +1,20 @@
-﻿scipy
+# Versiones fijadas: EC2 debe usar exactamente las mismas que el PC (los modelos joblib dependen de scikit-learn).
+# Instalar:  python -m pip install -r requirements.txt
+# Datos y ETL
+pandas==3.1.2
+numpy==2.5.5
+pyarrow==26.0.1
+nba_api==1.12.0
+requests==2.34.2
+# Modelos
+scikit-learn==1.9.1
+scipy==1.18.1
+joblib==1.6.0
+# AWS y configuración
+boto3==1.44.16
+python-dotenv==1.2.4
+# Base de datos (Fase 5)
+SQLAlchemy==2.1.10
+psycopg[binary]==3.3.9
+# Pruebas
+pytest==9.2.0
