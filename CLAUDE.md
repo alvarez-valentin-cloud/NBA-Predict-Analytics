@@ -35,12 +35,13 @@ está en `docs/PROMPT_MAESTRO.md` (sección 14 = fases, 15 = reglas): léelo al 
 |---|---|
 | 1 Arquitectura | Hecha |
 | 2 Datos (`etl/extract.py`, `storage/s3_client.py`) | Hecha. Datos 2015-16 a la fecha en `data/raw` y en S3 |
-| 3 ETL y features (`etl/transform.py`, `features.py`, `load.py`) | Hecha (`python -m pytest -q`: 37 pruebas en total) |
+| 3 ETL y features (`etl/transform.py`, `features.py`, `load.py`) | Hecha (`python -m pytest -q`: 45 pruebas en total) |
 | 4 Modelos (`models/...`, `scripts/check_games.py`) | Hecha, con dispersión por nivel y recalibración G |
 | 4b Calendario e inferencia (`etl/schedule.py`, `models/inference.py`) | Hecha (ver sección 4b) |
 | 5 PostgreSQL (`backend/database/`, `docker-compose.yml`) | Hecha (ver sección 5) |
-| 6 FastAPI | **Siguiente** |
-| 6 a 10 | Pendientes (FastAPI, Streamlit, integración, EC2, documentación) |
+| 6 FastAPI (`backend/main.py`, `routes/`, `schemas/`, `services/`) | Hecha (ver sección 6) |
+| 7 Streamlit | **Siguiente** |
+| 7 a 10 | Pendientes (Streamlit, integración, EC2, documentación) |
 
 ### Datos y particiones (fecha de referencia: diciembre 2026)
 
@@ -152,6 +153,26 @@ margen y total):
 - Pruebas: `tests/test_database.py` (9, SQLite en archivo temporal, sin Postgres).
 - `requirements.txt` estaba roto (solo `scipy`): ahora con versiones fijadas.
 
+## Fase 6 (FastAPI + Pydantic): hecha, diciembre 2026
+
+- Ejecutar: `uvicorn backend.main:app --host 127.0.0.1 --port 8000` (Swagger en `/docs`, ReDoc en `/redoc`).
+- GET (PostgreSQL): `/health`, `/teams`, `/teams/{id}/stats`, `/players?name=`, `/players/{id}/stats` (log +
+  promedios last5/last10/season), `/games?start=&days=` (con la predicción guardada más reciente),
+  `/predictions/players`, `/predictions/history` (con resumen accuracy/Brier), `/model/info`, `/model/metrics`.
+- POST (modelos joblib + `data/processed`, sin base): `/predict/game` (game_id del calendario o local,
+  visitante y fecha), `/predict/player` (game_id o rival, localía y fecha; líneas personalizadas),
+  `/predict/pra`, `/predict/probability` (con jugador o con `mean`; `include_distribution` para el histograma).
+- `backend/services/predictor.py` usa las mismas funciones de `models/inference.py`; verificado: la API da
+  exactamente lo mismo que el lote (HOU-PHX 0.79130; Booker 24.30 PTS). Solo partidos posteriores a
+  `data_as_of`; jugadores fuera del dominio (menos de 5 partidos previos o menos de 10 min en L10) -> 422.
+- Errores: 404 (no existe), 422 (validación o imposible de predecir, con mensaje en español), 503 (sin modelos
+  o sin base; la API arranca igual y lo informa en `/health`).
+- **Decisión:** la variable `*_SEASON` del modelo está mezclada con la temporada anterior
+  (`season_avg_shrunk`); para MOSTRAR se usa el promedio simple (`inference.display_season_averages`), en la API
+  y en `players.parquet`. Las variables del modelo no cambian.
+- Memoria: la API carga `player_games.parquet` (~130 MB en RAM); tenerlo en cuenta en la t3.small (Fase 9).
+- Pruebas: `tests/test_api.py` (8, SQLite + modelos pequeños entrenados con datos sintéticos).
+
 ## Pendientes
 
 1. **Sedes neutrales (Fase 3, bug previo):** NBA.com escribe "@" para ambos equipos (México, París, semifinales
@@ -159,15 +180,10 @@ margen y total):
    Solución propuesta: descargar el calendario de temporadas pasadas con `etl.schedule --season` y tomar de ahí
    el local designado; después reprocesar y reentrenar ambos modelos.
 2. Opcional: G específica para PRA si la tendencia por nivel (0.74 a 0.84) importa en el dashboard.
-3. `data/predictions/2026-12-06/` viene de una corrida anterior al arreglo (fecha UTC y con el partido DET-BOS
-   en curso en los datos): conviene borrarla y quitar su corrida de la base (`prediction_runs` run_id 2).
-4. Fase 6 (FastAPI).
+3. Fase 7 (Streamlit): consumir la API; calculadora con `/predict/probability` e `include_distribution`.
 
 ## Plan de las fases siguientes
 
-- **6 FastAPI + Pydantic:** endpoints del prompt maestro (`/games`, `/teams`, `/players`, `/players/{id}/stats`,
-  `/predict/game|player|pra|probability`, `/predictions/history`, `/model/metrics`), modelos cargados con joblib,
-  manejo de errores, Swagger.
 - **7 Streamlit:** tema oscuro (`.streamlit/config.toml`), CSS propio, Plotly. Secciones: dashboard, análisis de
   partidos, análisis de jugadores, calculadora de probabilidades (línea editable, histograma con la línea y zonas
   superar y no superar) y evaluación del modelo. No multiplicar probabilidades de varias selecciones

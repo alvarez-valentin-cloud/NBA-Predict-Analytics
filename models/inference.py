@@ -192,8 +192,28 @@ def predict_games(bundle: dict, gf: pd.DataFrame, confidence: dict) -> pd.DataFr
     })
 
 
-def predict_players(bundle: dict, pf: pd.DataFrame, n_sims: int = 10000, seed: int = 0) -> tuple[pd.DataFrame, dict]:
-    """Proyecciones y probabilidades (línea por defecto = proyección redondeada a X.5)."""
+def display_season_averages(player_df: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
+    """
+    Promedio simple de la temporada (partidos de esa temporada antes de la fecha) para MOSTRAR. La variable del
+    modelo *_SEASON es otra cosa: se mezcla con la temporada anterior (etl.features.season_avg_shrunk) y no debe
+    presentarse como "promedio de la temporada".
+    """
+    cols = [c for c in F.PLAYER_SEASON_STATS if c in player_df.columns]
+    keys = rows[["PLAYER_ID", "SEASON", "GAME_DATE"]].drop_duplicates()
+    hist = player_df[player_df["PLAYER_ID"].isin(keys["PLAYER_ID"])][["PLAYER_ID", "SEASON", "GAME_DATE"] + cols]
+    m = keys.merge(hist, on=["PLAYER_ID", "SEASON"], how="left", suffixes=("", "_H"))
+    m = m[m["GAME_DATE_H"] < m["GAME_DATE"]]
+    avg = m.groupby(["PLAYER_ID", "SEASON", "GAME_DATE"])[cols].mean().add_suffix("_SEASON").reset_index()
+    out = rows.drop(columns=[f"{c}_SEASON" for c in cols if f"{c}_SEASON" in rows.columns])
+    return out.merge(avg, on=["PLAYER_ID", "SEASON", "GAME_DATE"], how="left")
+
+
+def predict_players(bundle: dict, pf: pd.DataFrame, n_sims: int = 10000, seed: int = 0,
+                    player_df: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
+    """
+    Proyecciones y probabilidades (línea por defecto = proyección redondeada a X.5). Con player_df, las columnas
+    de contexto *_SEASON son el promedio simple de la temporada (ver display_season_averages).
+    """
     filt = bundle["filters"]
     keep = (pf["PRIOR_GAMES"] >= filt["min_prior_games"]) & (pf["MIN_L10"] >= filt["rotation_min_l10"])
     excluded = {"no_rotation_or_short_history": int((~keep).sum())}
@@ -221,6 +241,9 @@ def predict_players(bundle: dict, pf: pd.DataFrame, n_sims: int = 10000, seed: i
     out["PRA_LINE"] = np.floor(out["PRA_PRED"]) + 0.5
     over, under, _ = dist.probs_from_samples(sims, out["PRA_LINE"].to_numpy()[:, None])
     out["PRA_P_OVER"], out["PRA_P_UNDER"] = over, under
+    if player_df is not None:
+        order = list(out.columns)
+        out = display_season_averages(player_df, out)[order]
     return out, excluded
 
 
@@ -282,7 +305,8 @@ def main() -> None:
     player_bundle = joblib.load(SAVED_DIR / "player_models.joblib")
     confidence = historical_confidence(pd.read_parquet(SAVED_DIR / "test_predictions_games.parquet"))
     games = predict_games(game_bundle, inp["game_features"], confidence)
-    players, excluded = predict_players(player_bundle, inp["player_features"], n_sims=args.sims)
+    players, excluded = predict_players(player_bundle, inp["player_features"], n_sims=args.sims,
+                                        player_df=player_df)
     players = players.merge(games[["GAME_ID", "HOME_ABBR", "AWAY_ABBR"]], on="GAME_ID", how="left")
 
     generated = datetime.now(timezone.utc)
