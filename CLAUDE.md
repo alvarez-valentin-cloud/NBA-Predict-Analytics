@@ -35,7 +35,7 @@ está en `docs/PROMPT_MAESTRO.md` (sección 14 = fases, 15 = reglas): léelo al 
 |---|---|
 | 1 Arquitectura | Hecha |
 | 2 Datos (`etl/extract.py`, `storage/s3_client.py`) | Hecha. Datos 2015-16 a la fecha en `data/raw` y en S3 |
-| 3 ETL y features (`etl/transform.py`, `features.py`, `load.py`) | Hecha (`python -m pytest -q`: 58 pruebas en total) |
+| 3 ETL y features (`etl/transform.py`, `features.py`, `load.py`) | Hecha (`python -m pytest -q`: 59 pruebas en total) |
 | 4 Modelos (`models/...`, `scripts/check_games.py`) | Hecha, con dispersión por nivel y recalibración G |
 | 4b Calendario e inferencia (`etl/schedule.py`, `models/inference.py`) | Hecha (ver sección 4b) |
 | 5 PostgreSQL (`backend/database/`, `docker-compose.yml`) | Hecha (ver sección 5) |
@@ -43,7 +43,7 @@ está en `docs/PROMPT_MAESTRO.md` (sección 14 = fases, 15 = reglas): léelo al 
 | 7 Streamlit (`frontend/`, `.streamlit/config.toml`) | Hecha (ver sección 7) |
 | 8 Integración y pruebas (`scripts/daily.py`, `scripts/doctor.py`) | Hecha (ver sección 8) |
 | 9 Despliegue EC2 (`deploy/`, `scripts/sync_from_s3.py`, `docs/DESPLIEGUE_EC2.md`) | Hecha (ver sección 9) |
-| 10 Documentación | **Siguiente** |
+| 10 Documentación (`docs/academico/`, `README.md`, `architecture.md`) | Hecha (ver sección 10) |
 
 ### Datos y particiones (fecha de referencia: diciembre 2026)
 
@@ -251,6 +251,16 @@ margen y total):
 - Verificado desde el PC: dashboard en `http://<IP>/` (3 vistas con Playwright), `/api/docs`, `/api/health` ok,
   predicción ~0.5 s, puertos 8000/8501/5432 cerrados desde fuera; sync sin cambios no toca la base. Memoria: API
   ~0.68 GB, Streamlit ~0.08 GB.
+
+## Fase 10 (documentación): hecha, 6-dic-2026
+
+- `docs/academico/`: los 17 entregables del prompt maestro (índice en su `README.md`). 07 (diccionario de datos),
+  11 (evaluación) y 15 (API) los genera `python -m scripts.build_docs` desde los Parquet, los `metrics_*.json` y el
+  OpenAPI: **volver a ejecutarlo tras reentrenar o cambiar la API**; los demás se escriben a mano con cifras reales.
+- Capturas de la app desplegada en `docs/img/` (01-05 vistas, 06 Swagger, 07 /api/health).
+- `README.md` y `architecture.md` (estaban vacíos): resumen, resultados, inicio rápido, dónde está cada cosa,
+  diagrama Mermaid y modelo de datos. Sin carpeta `config/` (la configuración vive en `.env` y `.streamlit/`).
+- `tests/test_docs.py`: toda variable del catálogo tiene descripción.
 
 ## Pendientes
 
