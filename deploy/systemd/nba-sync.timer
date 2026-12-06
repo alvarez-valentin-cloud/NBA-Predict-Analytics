@@ -1,0 +1,11 @@
+[Unit]
+Description=Sincronizar desde S3 al arrancar y cada hora
+
+[Timer]
+# El Learner Lab apaga la instancia al cerrar la sesión: al encender, sincroniza a los 2 minutos
+OnBootSec=2min
+OnUnitActiveSec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

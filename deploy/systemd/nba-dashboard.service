@@ -1,0 +1,17 @@
+[Unit]
+Description=NBA Predict Analytics - Dashboard (Streamlit)
+After=network-online.target nba-api.service
+Wants=nba-api.service
+
+[Service]
+User=__USER__
+WorkingDirectory=__APP__
+EnvironmentFile=__APP__/.env
+Environment=API_URL=http://127.0.0.1:8000
+ExecStart=__APP__/.venv/bin/streamlit run frontend/dashboard.py --server.address 127.0.0.1 --server.port 8501 --server.headless true --browser.gatherUsageStats false
+Restart=on-failure
+RestartSec=5
+MemoryMax=700M
+
+[Install]
+WantedBy=multi-user.target

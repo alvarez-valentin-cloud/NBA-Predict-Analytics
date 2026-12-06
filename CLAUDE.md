@@ -35,14 +35,14 @@ está en `docs/PROMPT_MAESTRO.md` (sección 14 = fases, 15 = reglas): léelo al 
 |---|---|
 | 1 Arquitectura | Hecha |
 | 2 Datos (`etl/extract.py`, `storage/s3_client.py`) | Hecha. Datos 2015-16 a la fecha en `data/raw` y en S3 |
-| 3 ETL y features (`etl/transform.py`, `features.py`, `load.py`) | Hecha (`python -m pytest -q`: 55 pruebas en total) |
+| 3 ETL y features (`etl/transform.py`, `features.py`, `load.py`) | Hecha (`python -m pytest -q`: 58 pruebas en total) |
 | 4 Modelos (`models/...`, `scripts/check_games.py`) | Hecha, con dispersión por nivel y recalibración G |
 | 4b Calendario e inferencia (`etl/schedule.py`, `models/inference.py`) | Hecha (ver sección 4b) |
 | 5 PostgreSQL (`backend/database/`, `docker-compose.yml`) | Hecha (ver sección 5) |
 | 6 FastAPI (`backend/main.py`, `routes/`, `schemas/`, `services/`) | Hecha (ver sección 6) |
 | 7 Streamlit (`frontend/`, `.streamlit/config.toml`) | Hecha (ver sección 7) |
 | 8 Integración y pruebas (`scripts/daily.py`, `scripts/doctor.py`) | Hecha (ver sección 8) |
-| 9 Despliegue EC2 | **Siguiente** (pedir autorización y estimar costo antes) |
+| 9 Despliegue EC2 (`deploy/`, `scripts/sync_from_s3.py`, `docs/DESPLIEGUE_EC2.md`) | **En curso**: archivos listos y probados en contenedor; falta ejecutar en AWS (con autorización) |
 | 10 Documentación | Pendiente |
 
 ### Datos y particiones (fecha de referencia: diciembre 2026)
@@ -224,6 +224,21 @@ margen y total):
   `tests/test_transform.py`.
 - Latencias locales: GET 5-20 ms (búsqueda de jugadores ~170 ms), POST de predicción 0.2-0.25 s.
 - `docs/ERRORES_COMUNES.md`: síntomas, causas y soluciones de rutina, API, dashboard y pruebas.
+
+## Fase 9 (despliegue EC2): en curso, diciembre 2026
+
+- `deploy/setup_ec2.sh` (instalador idempotente para Ubuntu 24.04): paquetes, swap de 2 GB, `.venv`, PostgreSQL con
+  contraseña aleatoria en `.env` (600, nunca se imprime), sync desde S3, carga completa, systemd y Nginx.
+  `deploy/update_code.sh` actualiza el código desde un `git archive` copiado por `scp` (sin GitHub en la EC2).
+- systemd: `nba-api` (uvicorn en 127.0.0.1:8000, `--root-path /api`), `nba-dashboard` (Streamlit en
+  127.0.0.1:8501), `nba-sync.timer` (al arrancar + cada hora -> `scripts/sync_from_s3.py`: baja solo lo que cambió,
+  MD5 vs ETag, escritura atómica, y corre el cargador). Nginx: `/` -> Streamlit con WebSocket, `/api/` -> FastAPI,
+  límite de 5 req/s en `/api/predict/`.
+- `scripts.daily --upload` ahora sube también `models/` y `raw/static/` (lo que necesita la EC2, ~13 MB).
+- Probado en un contenedor `ubuntu:24.04` limpio: instalación completa, carga en ~14 s, API y dashboard detrás de
+  Nginx (capturas con Playwright). Memoria medida: API ~0.7 GB, Streamlit ~0.2 GB, PostgreSQL ~0.1 GB:
+  t3.small (2 GB) sí, t3.micro no. Botón "Deploy" de Streamlit oculto (`toolbarMode = "viewer"`).
+- Costo estimado (us-east-1): ~4.70 USD/mes con 4 h/día; ~20 USD/mes 24/7. Detalle en `docs/DESPLIEGUE_EC2.md`.
 
 ## Pendientes
 

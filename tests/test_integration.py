@@ -219,7 +219,7 @@ def test_daily_routine_order_failure_and_resume(monkeypatch, capsys):
     assert calls == ["etl.load", "etl.schedule", "backend.database.loader"]
     calls.clear()
     assert daily.main(["--upload", "--only", "upload"]) == 0
-    assert calls == ["storage.s3_client"] * 3
+    assert calls == ["storage.s3_client"] * 5
     with pytest.raises(SystemExit):
         daily.main(["--only", "upload"])                                               # upload exige --upload
     assert daily.season_start_year(datetime(2026, 12, 6).date()) == 2026

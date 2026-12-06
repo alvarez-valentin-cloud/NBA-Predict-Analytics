@@ -1,0 +1,18 @@
+[Unit]
+Description=NBA Predict Analytics - API (FastAPI/uvicorn)
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+User=__USER__
+WorkingDirectory=__APP__
+EnvironmentFile=__APP__/.env
+# Solo escucha en 127.0.0.1: el acceso externo pasa por Nginx en /api/
+ExecStart=__APP__/.venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 --root-path /api --workers 1
+Restart=on-failure
+RestartSec=5
+# t3.small (2 GB): la API ocupa ~0.7 GB (medido) con player_games y los modelos en memoria
+MemoryMax=1200M
+
+[Install]
+WantedBy=multi-user.target

@@ -6,7 +6,8 @@ Rutina diaria completa en el PC (la NBA API no responde desde AWS). Ejecuta en o
   3. schedule   python -m etl.schedule                                  (calendario)
   4. predict    python -m models.inference --days N                     (data/predictions/<fecha>/ y latest/)
   5. database   python -m backend.database.loader                       (PostgreSQL, incremental + evaluación live)
-  6. upload     (solo con --upload) sube a S3 processed/, raw/schedule/ y predictions/ para la EC2
+  6. upload     (solo con --upload) sube a S3 lo que necesita la EC2: models/, processed/, raw/static/,
+                raw/schedule/ y predictions/ (~13 MB). La EC2 lo baja con scripts/sync_from_s3.py
 
 La API recarga sola los modelos y datos nuevos (revisa los archivos cada 30 s); el dashboard refresca cada 5 min.
 
@@ -42,7 +43,9 @@ def commands(days: int, upload: bool, today: date | None = None) -> dict[str, li
         "predict": [py + ["models.inference", "--days", str(days)]],
         "database": [py + ["backend.database.loader"]],
         # --force: el atajo "mismo tamaño = ya subido" puede saltarse un archivo nuevo del mismo tamaño
-        "upload": [py + ["storage.s3_client", "up", "data/processed", "processed", "--force"],
+        "upload": [py + ["storage.s3_client", "up", "models/saved", "models", "--force"],
+                   py + ["storage.s3_client", "up", "data/processed", "processed", "--force"],
+                   py + ["storage.s3_client", "up", "data/raw/static", "raw/static", "--force"],
                    py + ["storage.s3_client", "up", "data/raw/schedule", "raw/schedule", "--force"],
                    py + ["storage.s3_client", "up", "data/predictions", "predictions", "--force"]],
     }

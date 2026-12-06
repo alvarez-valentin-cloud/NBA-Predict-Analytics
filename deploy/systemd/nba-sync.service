@@ -1,0 +1,11 @@
+[Unit]
+Description=NBA Predict Analytics - sincronizar modelos, datos y predicciones desde S3
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__APP__
+EnvironmentFile=__APP__/.env
+ExecStart=__APP__/.venv/bin/python -m scripts.sync_from_s3

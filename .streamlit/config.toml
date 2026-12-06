@@ -10,5 +10,9 @@ font = "sans serif"
 [server]
 headless = true
 
+[client]
+# sin el botón "Deploy" ni opciones de desarrollador en la barra superior
+toolbarMode = "viewer"
+
 [browser]
 gatherUsageStats = false
