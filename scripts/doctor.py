@@ -99,9 +99,17 @@ def environment() -> None:
     for var, needed_for in [("S3_BUCKET", "subir o bajar de S3")]:
         check(OK if os.getenv(var) else WARN, f"{var} {'definida' if os.getenv(var) else 'no definida'}",
               f"Necesaria para {needed_for}")
-    aws = Path.home() / ".aws" / "credentials"   # solo se comprueba que exista: no se lee
-    check(OK if aws.exists() or os.getenv("AWS_ACCESS_KEY_ID") else WARN,
-          "Credenciales de AWS " + ("presentes" if aws.exists() else "no encontradas"),
+    # solo se averigua DE DÓNDE vendrían (archivo, variables o rol de la instancia); nunca se leen ni muestran
+    try:
+        import boto3
+        creds = boto3.Session().get_credentials()
+        source = getattr(creds, "method", None) if creds else None
+    except Exception:
+        source = None
+    labels = {"iam-role": "rol de la instancia (EC2)", "shared-credentials-file": "~/.aws/credentials",
+              "env": "variables de entorno"}
+    check(OK if source else WARN,
+          "Credenciales de AWS: " + (labels.get(source, source) if source else "no encontradas"),
           "En el Learner Lab se renuevan en cada sesión (AWS Details -> AWS CLI); en EC2 usa el rol LabInstanceProfile")
 
 

@@ -103,15 +103,16 @@ def _games_tab() -> None:
     st.write("")
     reg = pd.DataFrame([
         {"Objetivo": label, "MAE": m.get((t, "mae")), "RMSE": m.get((t, "rmse")), "R²": m.get((t, "r2")),
-         "MAE de referencia": m.get((b, "mae"), float("nan")) if b else float("nan")}
+         # texto: Streamlit muestra "None" en celdas numéricas vacías
+         "MAE de referencia": f"{m[(b, 'mae')]:.2f}" if b and (b, "mae") in m else "—"}
         for t, label, b in [("margin", "Margen (local - visitante)", "baseline_mean_margin"),
                             ("total", "Total de puntos", "baseline_mean_total"),
                             ("home_pts", "Puntos del local", None), ("away_pts", "Puntos del visitante", None)]])
     st.dataframe(reg, hide_index=True, width="stretch", column_config={
         "MAE": st.column_config.NumberColumn(format="%.2f"), "RMSE": st.column_config.NumberColumn(format="%.2f"),
         "R²": st.column_config.NumberColumn(format="%.3f"),
-        "MAE de referencia": st.column_config.NumberColumn(format="%.2f",
-                                                           help="Predecir siempre el promedio de entrenamiento")})
+        "MAE de referencia": st.column_config.TextColumn(
+            help="Predecir siempre el promedio de entrenamiento (— = sin referencia)")})
     st.caption("El total de puntos es el objetivo más difícil (R² bajo): el ritmo y el acierto de una noche varían mucho.")
 
     c1, c2 = st.columns(2)
