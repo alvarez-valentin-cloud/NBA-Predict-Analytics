@@ -187,4 +187,5 @@ class HealthOut(BaseModel):
     predictor: bool
     data_as_of: date | None = None
     season: str | None = None
+    models_loaded_at: datetime | None = Field(None, description="Última carga (o recarga) de modelos y datos, UTC")
     detail: str | None = None

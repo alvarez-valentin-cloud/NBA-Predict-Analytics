@@ -16,8 +16,9 @@ def get_db() -> Iterator[Session]:
 
 
 def get_predictor(request: Request) -> Predictor:
-    predictor = getattr(request.app.state, "predictor", None)
+    holder = request.app.state.predictor_holder
+    predictor = holder.get()  # recarga si cambiaron los archivos en disco
     if predictor is None:
-        detail = getattr(request.app.state, "predictor_error", None) or "Modelos no cargados."
+        detail = holder.error or "Modelos no cargados."
         raise HTTPException(status_code=503, detail=f"Predicción no disponible: {detail}")
     return predictor

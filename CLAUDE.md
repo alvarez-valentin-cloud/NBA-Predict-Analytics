@@ -35,14 +35,15 @@ está en `docs/PROMPT_MAESTRO.md` (sección 14 = fases, 15 = reglas): léelo al 
 |---|---|
 | 1 Arquitectura | Hecha |
 | 2 Datos (`etl/extract.py`, `storage/s3_client.py`) | Hecha. Datos 2015-16 a la fecha en `data/raw` y en S3 |
-| 3 ETL y features (`etl/transform.py`, `features.py`, `load.py`) | Hecha (`python -m pytest -q`: 50 pruebas en total) |
+| 3 ETL y features (`etl/transform.py`, `features.py`, `load.py`) | Hecha (`python -m pytest -q`: 55 pruebas en total) |
 | 4 Modelos (`models/...`, `scripts/check_games.py`) | Hecha, con dispersión por nivel y recalibración G |
 | 4b Calendario e inferencia (`etl/schedule.py`, `models/inference.py`) | Hecha (ver sección 4b) |
 | 5 PostgreSQL (`backend/database/`, `docker-compose.yml`) | Hecha (ver sección 5) |
 | 6 FastAPI (`backend/main.py`, `routes/`, `schemas/`, `services/`) | Hecha (ver sección 6) |
 | 7 Streamlit (`frontend/`, `.streamlit/config.toml`) | Hecha (ver sección 7) |
-| 8 Integración y pruebas | **Siguiente** |
-| 8 a 10 | Pendientes (integración, EC2, documentación) |
+| 8 Integración y pruebas (`scripts/daily.py`, `scripts/doctor.py`) | Hecha (ver sección 8) |
+| 9 Despliegue EC2 | **Siguiente** (pedir autorización y estimar costo antes) |
+| 10 Documentación | Pendiente |
 
 ### Datos y particiones (fecha de referencia: diciembre 2026)
 
@@ -64,7 +65,8 @@ está en `docs/PROMPT_MAESTRO.md` (sección 14 = fases, 15 = reglas): léelo al 
 corren en el PC del usuario**, y EC2 solo sirve (API, dashboard, PostgreSQL) usando lo que descarga de S3.
 Las predicciones se generan en el PC y se suben a `predictions/` (patrón snapshot).
 
-Rutina diaria en el PC (Windows y Ubuntu, iguales):
+Rutina diaria en el PC (Windows y Ubuntu, iguales): **`python -m scripts.daily`** (agrega `--upload` para S3)
+hace todo esto en orden y se detiene en el primer error:
 ```
 python -m etl.extract --start-year 2026   # temporada en curso (las pasadas ya están en disco)
 python -m etl.load                        # processed + features
@@ -195,15 +197,40 @@ margen y total):
   herramienta local, no está en requirements). Pruebas: `tests/test_frontend.py` (5, AppTest contra la API de
   prueba).
 
+## Fase 8 (integración y pruebas): hecha, diciembre 2026
+
+- `scripts/daily.py`: rutina diaria en un comando (extract, etl, schedule, predict, database y, con `--upload`,
+  subida a S3 de processed/, raw/schedule/ y predictions/). `--skip` y `--only` para omitir o reanudar; al fallar
+  dice qué comando falló y cómo continuar. Real, 6-dic-2026: ~50 s en total.
+- `scripts/doctor.py`: diagnóstico sin modificar nada (Python y paquetes contra `requirements.txt`, scikit-learn
+  contra la del entrenamiento, archivos y antigüedad de datos, calendario, predicciones, `.env` y credenciales
+  solo si existen, PostgreSQL y API). Código de salida 1 si hay fallas.
+- **API con recarga en caliente** (`PredictorHolder` en `backend/services/predictor.py`): revisa cada 30 s las
+  fechas de modificación de modelos, `data/processed` y calendarios; si cambian, recarga; si la recarga falla,
+  sigue con la versión anterior y lo informa en `/health` (`detail`). `/health` muestra `models_loaded_at`.
+  Bug encontrado: `load_predictor is Predictor.from_disk` siempre es False (classmethod); se usa `==`.
+- **Sedes neutrales resueltas:** `etl.schedule --season 2024-25,2025-26,2026-27` acepta varias temporadas y
+  `etl/transform.load_home_map()` toma el local designado de todos los calendarios solo cuando MATCHUP no lo
+  distingue. Se recuperaron 22 filas (11 partidos: México, París, Las Vegas...); `rows_bad_home_away` = 0 y
+  `rows_home_from_schedule` = 22 en `quality_report.json`. Base recargada con `--full`.
+- Bug corregido: `/predictions/history` daba 500 (faltaban columnas en `prediction_history`); lo detectó la
+  primera evaluación live real.
+- `models/inference.py`: `main()` se separó en `generate()` y `save_outputs()` (mismo resultado) para probar el
+  ciclo con el código real.
+- `tests/test_integration.py` (4): ciclo completo de dos días con archivos en carpeta temporal (predicción del
+  lote = `/predict/game`, carga incremental, evaluación live e historial con aciertos correctos), recarga en
+  caliente, regresión del `is`, y orden, fallo y reanudación de la rutina diaria. Prueba nueva de sede neutral en
+  `tests/test_transform.py`.
+- Latencias locales: GET 5-20 ms (búsqueda de jugadores ~170 ms), POST de predicción 0.2-0.25 s.
+- `docs/ERRORES_COMUNES.md`: síntomas, causas y soluciones de rutina, API, dashboard y pruebas.
+
 ## Pendientes
 
-1. **Sedes neutrales (Fase 3, bug previo):** NBA.com escribe "@" para ambos equipos (México, París, semifinales
-   de la Copa en Las Vegas, etc.) y `clean_team_logs` descarta esos partidos (11 en el historial, 0.08%).
-   Solución propuesta: descargar el calendario de temporadas pasadas con `etl.schedule --season` y tomar de ahí
-   el local designado; después reprocesar y reentrenar ambos modelos.
+1. **Reentrenar ambos modelos** para que incluyan los 11 partidos en sede neutral recuperados en la Fase 8 (ya
+   están en `data/processed` y en la base; los modelos actuales se entrenaron sin ellos, 0.08% de los datos).
+   Efecto esperado mínimo; al hacerlo, actualizar las métricas de esta página.
 2. Opcional: G específica para PRA si la tendencia por nivel (0.74 a 0.84) importa en el dashboard.
-3. Fase 8 (integración y pruebas): flujo completo diario de punta a punta y revisión de errores comunes.
-4. La distribución recalibrada (G) muestra pequeños escalones en algunas probabilidades puntuales (se ve en el
+3. La distribución recalibrada (G) muestra pequeños escalones en algunas probabilidades puntuales (se ve en el
    histograma de la calculadora); no afecta P(superar) ni la calibración medida, pero se podría suavizar.
 
 ## Plan de las fases siguientes

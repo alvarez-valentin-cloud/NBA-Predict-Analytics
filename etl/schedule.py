@@ -119,13 +119,21 @@ def load_schedule(season: str | None = None) -> pd.DataFrame:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Calendario de la temporada")
-    parser.add_argument("--season", default=None, help="Temporada, p. ej. 2026-27 (por defecto la actual)")
+    parser.add_argument("--season", default=None,
+                        help="Temporada, p. ej. 2026-27 (por defecto la actual). Varias separadas por coma: "
+                             "los calendarios pasados dan el local designado de partidos en sede neutral")
     parser.add_argument("--file", type=Path, default=None, help="CSV/JSON manual (plan C)")
     args = parser.parse_args()
 
-    season = args.season or season_label(current_season_start())
-    df = load_file(args.file, season) if args.file else fetch_schedule(season)
+    seasons = [s.strip() for s in (args.season or season_label(current_season_start())).split(",") if s.strip()]
+    if args.file and len(seasons) > 1:
+        parser.error("--file se usa con una sola temporada")
     RAW_DIR.mkdir(parents=True, exist_ok=True)
+    for season in seasons[:-1]:          # temporadas extra: solo descargar y guardar
+        fetch_schedule(season).to_parquet(schedule_path(season), index=False)
+        print(f"Calendario {season} -> {schedule_path(season)}")
+    season = seasons[-1]
+    df = load_file(args.file, season) if args.file else fetch_schedule(season)
     df.to_parquet(schedule_path(season), index=False)
 
     print(f"\nCalendario {season}: {len(df)} partidos -> {schedule_path(season)}")

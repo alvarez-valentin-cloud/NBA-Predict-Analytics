@@ -25,9 +25,10 @@ PROCESSED_DIR = Path("data/processed")
 FEATURES_DIR = Path("data/features")
 
 
-def run_pipeline(teams_raw: pd.DataFrame, players_raw: pd.DataFrame, today=None) -> dict:
-    """Pipeline en memoria (sin disco): útil para pruebas."""
-    team_df, team_report = T.clean_team_logs(teams_raw)
+def run_pipeline(teams_raw: pd.DataFrame, players_raw: pd.DataFrame, today=None,
+                 home_map: dict[str, int] | None = None) -> dict:
+    """Pipeline en memoria (sin disco): útil para pruebas. home_map: local designado (sedes neutrales)."""
+    team_df, team_report = T.clean_team_logs(teams_raw, home_map)
     team_df = T.add_opponent_columns(team_df)
     games = T.build_games(team_df)
     player_df, player_report = T.clean_player_logs(players_raw, team_df)
@@ -88,7 +89,9 @@ def main() -> None:
 
     teams_raw, players_raw, static_teams = T.load_raw()
     log.info("Crudos: %d filas de equipos, %d de jugadores", len(teams_raw), len(players_raw))
-    result = run_pipeline(teams_raw, players_raw)
+    home_map = T.load_home_map()
+    log.info("Calendarios: %d partidos con local designado (para sedes neutrales)", len(home_map))
+    result = run_pipeline(teams_raw, players_raw, home_map=home_map)
     save(result, static_teams)
     summarize(result)
 

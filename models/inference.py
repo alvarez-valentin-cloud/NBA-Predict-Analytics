@@ -273,6 +273,49 @@ def build_inputs(team_df, player_df, games_hist, schedule, start, days, recent_g
             "player_features": pf, "rosters": rosters, "stale_games": int(len(stale))}
 
 
+LINE_NOTE = ("Línea por defecto = proyección redondeada a X.5 (sin empate). Con líneas enteras el empate existe y "
+             "se reporta aparte. No multiplicar probabilidades de varias selecciones: están correlacionadas.")
+
+
+def generate(team_df, player_df, games_hist, schedule, game_bundle, player_bundle, confidence, start, days,
+             recent_games=5, n_sims=10000, generated: datetime | None = None):
+    """Predicciones de partidos y jugadores + meta.json. Devuelve (games, players, meta) o None si no hay partidos."""
+    inp = build_inputs(team_df, player_df, games_hist, schedule, start, days, recent_games)
+    if inp["upcoming"].empty:
+        return None, inp
+    games = predict_games(game_bundle, inp["game_features"], confidence)
+    players, excluded = predict_players(player_bundle, inp["player_features"], n_sims=n_sims, player_df=player_df)
+    players = players.merge(games[["GAME_ID", "HOME_ABBR", "AWAY_ABBR"]], on="GAME_ID", how="left")
+    generated = generated or datetime.now(timezone.utc)
+    meta = {
+        "generated_at": generated.isoformat(),
+        "season": inp["season"],
+        "data_as_of": str(inp["as_of"].date()),
+        "window": {"start": str(start.date()), "days": days},
+        "n_games": int(len(games)), "n_players": int(len(players)),
+        "players_excluded": excluded, "stale_games_missing_in_data": inp["stale_games"],
+        "confidence_levels": {"threshold": CONFIDENCE_THRESHOLD, "historical_test": confidence},
+        "models": {"games_trained_at": game_bundle["meta"]["trained_at"],
+                   "players_trained_at": player_bundle["meta"]["trained_at"],
+                   "sklearn": player_bundle["meta"].get("sklearn")},
+        "line_note": LINE_NOTE,
+        "disclaimer": DISCLAIMER,
+    }
+    return (games, players, meta), inp
+
+
+def save_outputs(games: pd.DataFrame, players: pd.DataFrame, meta: dict, root: Path = PRED_DIR) -> Path:
+    """Escribe <root>/<fecha local de generación>/ y copia a <root>/latest/."""
+    generated = datetime.fromisoformat(meta["generated_at"])
+    out_dir = root / generated.astimezone().strftime("%Y-%m-%d")      # fecha local de generación
+    out_dir.mkdir(parents=True, exist_ok=True)
+    games.to_parquet(out_dir / "games.parquet", index=False)
+    players.to_parquet(out_dir / "players.parquet", index=False)
+    (out_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    shutil.copytree(out_dir, root / "latest", dirs_exist_ok=True)
+    return out_dir
+
+
 def main() -> None:
     from etl.schedule import load_schedule
 
@@ -291,8 +334,12 @@ def main() -> None:
     schedule = load_schedule(args.season)
     start = pd.Timestamp(args.start) if args.start else pd.Timestamp.today().normalize()
 
-    inp = build_inputs(team_df, player_df, games_hist, schedule, start, args.days, args.recent_games)
-    if inp["upcoming"].empty:
+    game_bundle = joblib.load(SAVED_DIR / "game_model.joblib")
+    player_bundle = joblib.load(SAVED_DIR / "player_models.joblib")
+    confidence = historical_confidence(pd.read_parquet(SAVED_DIR / "test_predictions_games.parquet"))
+    out, inp = generate(team_df, player_df, games_hist, schedule, game_bundle, player_bundle, confidence, start,
+                        args.days, args.recent_games, args.sims)
+    if out is None:
         raise SystemExit(f"No hay partidos de temporada regular por jugar entre {start.date()} y "
                          f"{(start + pd.Timedelta(days=args.days)).date()} posteriores a los datos "
                          f"({inp['as_of'].date()}).")
@@ -300,44 +347,15 @@ def main() -> None:
         print(f"AVISO: {inp['stale_games']} partidos ya jugados no están en data/processed (datos hasta "
               f"{inp['as_of'].date()}). Actualiza con: python -m etl.extract --start-year "
               f"{inp['season'][:4]} ; python -m etl.load")
-
-    game_bundle = joblib.load(SAVED_DIR / "game_model.joblib")
-    player_bundle = joblib.load(SAVED_DIR / "player_models.joblib")
-    confidence = historical_confidence(pd.read_parquet(SAVED_DIR / "test_predictions_games.parquet"))
-    games = predict_games(game_bundle, inp["game_features"], confidence)
-    players, excluded = predict_players(player_bundle, inp["player_features"], n_sims=args.sims,
-                                        player_df=player_df)
-    players = players.merge(games[["GAME_ID", "HOME_ABBR", "AWAY_ABBR"]], on="GAME_ID", how="left")
-
-    generated = datetime.now(timezone.utc)
-    meta = {
-        "generated_at": generated.isoformat(),
-        "season": inp["season"],
-        "data_as_of": str(inp["as_of"].date()),
-        "window": {"start": str(start.date()), "days": args.days},
-        "n_games": int(len(games)), "n_players": int(len(players)),
-        "players_excluded": excluded, "stale_games_missing_in_data": inp["stale_games"],
-        "confidence_levels": {"threshold": CONFIDENCE_THRESHOLD, "historical_test": confidence},
-        "models": {"games_trained_at": game_bundle["meta"]["trained_at"],
-                   "players_trained_at": player_bundle["meta"]["trained_at"],
-                   "sklearn": player_bundle["meta"]["sklearn"]},
-        "line_note": "Línea por defecto = proyección redondeada a X.5 (sin empate). Con líneas enteras el "
-                     "empate existe y se reporta aparte. No multiplicar probabilidades de varias selecciones: "
-                     "están correlacionadas.",
-        "disclaimer": DISCLAIMER,
-    }
-    out_dir = PRED_DIR / generated.astimezone().strftime("%Y-%m-%d")      # fecha local de generación
-    out_dir.mkdir(parents=True, exist_ok=True)
-    games.to_parquet(out_dir / "games.parquet", index=False)
-    players.to_parquet(out_dir / "players.parquet", index=False)
-    (out_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    games, players, meta = out
+    out_dir = save_outputs(games, players, meta)
     latest = PRED_DIR / "latest"
-    shutil.copytree(out_dir, latest, dirs_exist_ok=True)
 
-    print(f"\nPredicciones generadas {generated:%Y-%m-%d %H:%M} UTC | temporada {inp['season']} | "
-          f"datos hasta {inp['as_of'].date()}")
-    print(f"{len(games)} partidos, {len(players)} jugadores ({excluded['no_rotation_or_short_history']} "
-          f"descartados por no ser de rotación o tener poco historial)")
+    print(f"\nPredicciones generadas {meta['generated_at'][:16].replace('T', ' ')} UTC | temporada "
+          f"{meta['season']} | datos hasta {meta['data_as_of']}")
+    print(f"{len(games)} partidos, {len(players)} jugadores "
+          f"({meta['players_excluded']['no_rotation_or_short_history']} descartados por no ser de rotación o tener "
+          "poco historial)")
     show = games.assign(P_LOCAL=games["P_HOME_WIN"].round(3),
                         MARCADOR=games["HOME_PTS_PRED"].map("{:.1f}".format) + "-"
                         + games["AWAY_PTS_PRED"].map("{:.1f}".format))
@@ -347,7 +365,7 @@ def main() -> None:
 
     if args.upload:
         from storage.s3_client import upload_dir
-        upload_dir(str(out_dir), f"predictions/{out_dir.name}")
+        upload_dir(str(out_dir), f"predictions/{out_dir.name}", force=True)
         upload_dir(str(latest), "predictions/latest", force=True)
 
 

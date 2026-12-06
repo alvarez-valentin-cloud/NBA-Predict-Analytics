@@ -300,3 +300,57 @@ def _num(v):
     except (TypeError, ValueError):
         return None
     return None if np.isnan(f) else f
+
+
+# --------------------------------------------------------------------------------------------- recarga en caliente
+def disk_fingerprint(processed: Path = Path("data/processed"), saved: Path = Path("models/saved"),
+                     schedule_dir: Path = Path("data/raw/schedule")) -> tuple:
+    """Fechas de modificación de lo que carga from_disk: si cambian (ETL o reentrenamiento), hay que recargar."""
+    files = [saved / "game_model.joblib", saved / "player_models.joblib", saved / "test_predictions_games.parquet",
+             processed / "team_games.parquet", processed / "player_games.parquet", processed / "games.parquet",
+             *sorted(schedule_dir.glob("schedule_*.parquet"))]
+    return tuple((str(f), f.stat().st_mtime_ns if f.exists() else None) for f in files)
+
+
+class PredictorHolder:
+    """
+    Guarda el Predictor y lo recarga cuando cambian los archivos (revisa como máximo cada `check_every` segundos).
+    Si la recarga falla, sigue sirviendo la versión anterior y deja el error visible en /health.
+    """
+
+    def __init__(self, load, fingerprint=None, check_every: float = 30.0):
+        import threading
+        self._load, self._fingerprint, self._every = load, fingerprint, check_every
+        self._lock = threading.Lock()
+        self.predictor: Predictor | None = None
+        self.error: str | None = None
+        self._fp = None
+        self._last_check = 0.0
+        self.loaded_at = None
+        self._reload()
+
+    def _reload(self) -> None:
+        import time
+        from datetime import datetime, timezone
+        fp = self._fingerprint() if self._fingerprint else None
+        try:
+            self.predictor = self._load()
+            self.error = None
+            self.loaded_at = datetime.now(timezone.utc)
+            log.info("Modelos cargados: %s", self.predictor.info())
+        except Exception as exc:  # la API sigue con lo que tenía (o sin predicción) y lo informa
+            self.error = str(exc)
+            log.error("No se pudieron cargar los modelos: %s", exc)
+        self._fp, self._last_check = fp, time.monotonic()
+
+    def get(self) -> Predictor | None:
+        import time
+        if self._fingerprint and time.monotonic() - self._last_check >= self._every:
+            with self._lock:
+                if time.monotonic() - self._last_check >= self._every:
+                    if self._fingerprint() != self._fp:
+                        log.info("Cambiaron modelos o datos en disco: recargando")
+                        self._reload()
+                    else:
+                        self._last_check = time.monotonic()
+        return self.predictor

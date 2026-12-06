@@ -23,7 +23,8 @@ from sqlalchemy.orm import Session
 from backend.deps import get_db
 from backend.routes import catalog, games, model, predict, predictions
 from backend.schemas.data import HealthOut
-from backend.services.predictor import NotFoundError, PredictionError, Predictor
+from backend.services.predictor import (NotFoundError, PredictionError, Predictor, PredictorHolder,
+                                        disk_fingerprint)
 
 log = logging.getLogger("api")
 
@@ -34,17 +35,21 @@ apuestas reales. No se modelan lesiones ni bajas de último minuto.
 """
 
 
-def create_app(load_predictor: Callable[[], Predictor] | None = Predictor.from_disk) -> FastAPI:
+def create_app(load_predictor: Callable[[], Predictor] | None = Predictor.from_disk,
+               watch_files: bool | None = None) -> FastAPI:
+    """
+    load_predictor: cómo cargar modelos y datos (None = sin predicción). watch_files: recargar cuando cambien en
+    disco (por defecto, solo con la carga normal desde disco).
+    """
+    # == y no "is": cada acceso a un classmethod crea un objeto nuevo (Predictor.from_disk is ... da False)
+    watch = (load_predictor == Predictor.from_disk) if watch_files is None else watch_files
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.predictor, app.state.predictor_error = None, None
-        if load_predictor is not None:
-            try:
-                app.state.predictor = load_predictor()
-                log.info("Modelos cargados: %s", app.state.predictor.info())
-            except Exception as exc:  # la API sigue sirviendo consultas aunque falten modelos
-                app.state.predictor_error = str(exc)
-                log.error("No se pudieron cargar los modelos: %s", exc)
+        def no_models():
+            raise RuntimeError("La API se creó sin modelos.")
+        app.state.predictor_holder = PredictorHolder(load_predictor or no_models,
+                                                     fingerprint=disk_fingerprint if watch else None)
         yield
 
     app = FastAPI(title="NBA Predict Analytics API", version="1.0.0", description=DESCRIPTION, lifespan=lifespan)
@@ -74,11 +79,12 @@ def create_app(load_predictor: Callable[[], Predictor] | None = Predictor.from_d
             db_ok = True
         except SQLAlchemyError:
             db_ok = False
-        p = request.app.state.predictor
+        holder = request.app.state.predictor_holder
+        p = holder.get()
         info = p.info() if p else {}
         return HealthOut(status="ok" if db_ok and p else "degradado", database=db_ok, predictor=p is not None,
                          data_as_of=info.get("data_as_of"), season=info.get("season"),
-                         detail=request.app.state.predictor_error)
+                         models_loaded_at=holder.loaded_at, detail=holder.error)
 
     for r in (catalog.router, games.router, predictions.router, predict.router, model.router):
         app.include_router(r)

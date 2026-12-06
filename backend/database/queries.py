@@ -176,8 +176,10 @@ def prediction_history(session: Session, start: date | None = None, end: date | 
               .join(Game, Game.game_id == GamePrediction.game_id)
               .where(PredictionRun.data_as_of < Game.game_date, Game.status == "final")).subquery()
     home_won = Game.home_pts > Game.away_pts
-    stmt = (select(Game.game_id, Game.game_date, Home.abbreviation.label("home_abbr"),
-                   Away.abbreviation.label("away_abbr"), Game.home_pts, Game.away_pts,
+    stmt = (select(Game.game_id, Game.game_date, Game.game_time_utc, Game.season, Game.status, Game.arena,
+                   Game.is_neutral, Home.team_id.label("home_team_id"), Home.abbreviation.label("home_abbr"),
+                   Away.team_id.label("away_team_id"), Away.abbreviation.label("away_abbr"),
+                   Game.home_pts, Game.away_pts,
                    *_game_prediction_columns(),
                    ((GamePrediction.p_home_win >= 0.5) == home_won).label("correct"))
             .join(ranked, and_(ranked.c.game_id == Game.game_id, ranked.c.rn == 1))

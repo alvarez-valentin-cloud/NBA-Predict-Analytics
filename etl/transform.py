@@ -66,7 +66,20 @@ def load_raw(raw_dir: Path = RAW_DIR):
 
 
 # ----------------------------------------------------------------------------- equipos
-def clean_team_logs(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+def load_home_map(schedule_dir: Path = RAW_DIR / "schedule") -> dict[str, int]:
+    """GAME_ID -> equipo local designado, de todos los calendarios descargados (etl.schedule)."""
+    files = sorted(schedule_dir.glob("schedule_*.parquet"))
+    if not files:
+        return {}
+    s = pd.concat([pd.read_parquet(f, columns=["GAME_ID", "HOME_TEAM_ID"]) for f in files], ignore_index=True)
+    return dict(zip(s["GAME_ID"].astype(str), s["HOME_TEAM_ID"].astype(int)))
+
+
+def clean_team_logs(raw: pd.DataFrame, home_map: dict[str, int] | None = None) -> tuple[pd.DataFrame, dict]:
+    """
+    home_map (opcional): GAME_ID -> local designado según el calendario. Se usa solo cuando el texto de MATCHUP no
+    distingue local y visitante (sede neutral: NBA.com escribe "@" para ambos equipos).
+    """
     _require(raw, TEAM_COLS, "team_game_logs")
     df = raw.copy()
     report = {"rows_raw": int(len(df))}
@@ -97,6 +110,12 @@ def clean_team_logs(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     # local = 'BOS vs. NYK'  |  visitante = 'BOS @ NYK'
     df["IS_HOME"] = df["MATCHUP"].str.contains("vs.", regex=False).astype(int)
     ok = df.groupby("GAME_ID")["IS_HOME"].transform("sum") == 1
+    fixable = ~ok & df["GAME_ID"].astype(str).isin(home_map or {})
+    if fixable.any():   # sede neutral: el local es el designado en el calendario
+        designated = df.loc[fixable, "GAME_ID"].astype(str).map(home_map)
+        df.loc[fixable, "IS_HOME"] = (df.loc[fixable, "TEAM_ID"].astype(int) == designated).astype(int)
+        ok = df.groupby("GAME_ID")["IS_HOME"].transform("sum") == 1
+    report["rows_home_from_schedule"] = int((fixable & ok).sum())
     report["rows_bad_home_away"] = int((~ok).sum())
     df = df[ok].copy()
 
